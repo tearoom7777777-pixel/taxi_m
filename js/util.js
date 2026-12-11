@@ -44,3 +44,26 @@ function navLinks(p) {
     naver: m ? `nmap://route/car?dlat=${la}&dlng=${lo}&dname=${n}&appname=taxi.mate` : `https://map.naver.com/p/search/${n}`
   };
 }
+
+/* ---------- 실제 도로 거리·시간 (카카오 길찾기, 중간 서버 경유) ---------- */
+const Road = (() => {
+  const cache = new Map();                       // 같은 구간은 2분 동안 다시 묻지 않음
+  async function get(from, to) {
+    if (!from || !to || typeof CONFIG === "undefined" || !CONFIG.ROUTE_API) return null;
+    const o = `${(+from.lon).toFixed(6)},${(+from.lat).toFixed(6)}`, d = `${(+to.lon).toFixed(6)},${(+to.lat).toFixed(6)}`;
+    const k = o.slice(0, -2) + "|" + d;          // 내 위치는 약 10m 단위로 묶기
+    const c = cache.get(k);
+    if (c && Date.now() - c.t < 120000) return c.v;
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(`${CONFIG.ROUTE_API}?o=${o}&d=${d}`, { signal: ctl.signal }); clearTimeout(tm);
+      const j = await r.json();
+      const v = j && j.ok ? { m: j.m, s: j.s } : null;
+      cache.set(k, { t: Date.now(), v });
+      return v;
+    } catch { return null; }
+  }
+  const min = (s) => Math.max(1, Math.round(s / 60));
+  const text = (v) => (v ? `🚗 도로 ${fmtDist(v.m)} · 약 ${min(v.s)}분` : "");
+  return { get, min, text };
+})();

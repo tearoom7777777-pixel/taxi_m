@@ -144,7 +144,7 @@ function openDetail(c, p) {
   const n = navLinks(p);
   const d = S.me ? distanceM(S.me.lat, S.me.lon, p.lat, p.lon) : null;
   let body = `<div class="detail"><h3>${c.icon} ${esc(p.name)}</h3><p>${esc(p.sub || "")}</p><p>${esc(p.addr || "")}</p>
-    ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtLine(d)}</p><p class="small muted" style="margin-top:-6px">내 위치에서 직선거리예요. 실제 도로 시간은 아래 카카오맵·T맵에서 확인하세요.</p>` : ""}</div>
+    ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtLine(d)}</p><p id="roadInfo" class="road">🚗 실제 도로 거리·시간 계산 중…</p>` : ""}</div>
     ${p.note ? `<div class="note">${p.note}</div>` : ""}
     <div class="navs"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
   const isBd = p.raw && p.raw.cap != null;
@@ -158,6 +158,14 @@ function openDetail(c, p) {
   if (p.my) $("#delMy").onclick = () => { My.del(p.id); toast("삭제했어요"); closeSheet(); refreshActive(); };
   $("#backList").onclick = () => (S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
   if (isBd) bindCalc(p.raw);
+  if (d != null) {
+    const me = { ...S.me };
+    Road.get(me, p).then((v) => {
+      const el = $("#roadInfo"); if (!el) return;
+      el.innerHTML = v ? `${Road.text(v)} <small>(카카오 길찾기 · 실제 도로·교통 기준)</small>`
+        : `<small>실제 도로 시간을 불러오지 못했어요. 카카오맵·T맵에서 확인하세요.</small>`;
+    });
+  }
 }
 
 // 분당 공영주차장 요금
@@ -312,7 +320,7 @@ function pairHTML(x, i, pre = "r") {
   return `<button class="pair" data-i="${pre}${i}"><span class="pn">${i + 1}</span>
     <span class="pbody"><b>${PARK_BADGE[pk.kind]} · ${esc(pk.name)}</b>
     <small>${t ? `세우고 → 🚻 ${esc(t.name)} · ${how}` : `세우고 → 🚻 ${how}`}</small></span>
-    <span class="dist">${fmtDist(pk.d)}<small>세울 곳까지 직선</small></span></button>`;
+    <span class="dist">${fmtDist(pk.d)}<small>세울 곳까지 직선</small><small class="rd" data-rd="${pre}${i}"></small></span></button>`;
 }
 
 function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
@@ -326,13 +334,20 @@ function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
       : `<p class="small muted" style="margin:0 0 10px">1km 안에서 공영주차장이나, 화장실이 바로 옆(150m 안)에 있는 승차대·도로변 주차장을 찾지 못했어요.</p>`);
   if (top) {
     const n = navLinks(top);
-    h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 화장실: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtLine(top.d)}</b>
+    h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 화장실: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtLine(top.d)}</b><span id="topRoad" class="road-inline"></span>
       <div class="navs" style="margin-bottom:0"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div></div>`;
   }
   h += `<div class="sec">🚻 화장실 (가까운 순)</div>` + (wc.length ? wc.map((p, i) => itemHTML(wcCat, p, "w" + i)).join("") : `<div class="empty">1.5km 안에서 찾지 못했어요. 지하철역·주유소·편의점 큰 건물 화장실을 이용해 보세요.</div>`);
   h += `<div class="sec">🅿️ 택시 잠깐 세울 곳</div>` + (pk.length ? pk.map((p, i) => itemHTML(pkCat, p, "p" + i)).join("") : `<div class="empty">가까운 주차장을 찾지 못했어요.</div>`);
   h += `<p class="small muted">⚠️ 정차·주차 금지 구역과 버스정류장·횡단보도 앞은 피하세요. 개방화장실은 건물 운영 시간에만 열려요.</p>`;
   openSheet(`🚻 급해요! · 화장실 ${wc.length} · 세울 곳 ${pk.length}`, h);
+  if (S.me) {                                         // 추천 카드에 실제 도로 시간 채우기
+    const me = { ...S.me };
+    [["r", pairs], ["q", pubPairs]].forEach(([pre, arr]) => arr.forEach((x, i) => {
+      Road.get(me, x.park).then((v) => { const el = document.querySelector(`[data-rd="${pre}${i}"]`); if (el && v) el.textContent = `🚗 도로 약 ${Road.min(v.s)}분`; });
+    }));
+    if (top) Road.get(me, top).then((v) => { const el = $("#topRoad"); if (el && v) el.textContent = " · " + Road.text(v); });
+  }
   $("#sheet").classList.remove("min");
   $("#shBody").onclick = (e) => {
     const b = e.target.closest("[data-i]"); if (!b) return;

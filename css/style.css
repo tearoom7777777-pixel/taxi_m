@@ -193,3 +193,8 @@ body.adding .bottom, body.adding .fabs, body.adding .sheet { display: none; }
 .pair small { display: block; color: #cbd5e1; font-size: .8rem; white-space: normal; line-height: 1.35; }
 .pair .dist { text-align: right; font-weight: 900; color: var(--taxi); white-space: nowrap; min-width: 0; }
 .pair .dist small { color: var(--muted); font-size: .7rem; }
+
+.road { color: #7dd3fc; font-weight: 800; margin-top: -4px; }
+.road small, .road-inline { color: #7dd3fc; font-weight: 700; }
+.road small { font-weight: 500; color: var(--muted); }
+.pair .dist .rd { color: #7dd3fc; font-weight: 800; font-size: .72rem; }
