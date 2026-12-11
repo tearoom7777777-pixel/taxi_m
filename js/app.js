@@ -203,17 +203,18 @@ async function urgent() {
   let wc = [], pk = [];
   if (Kakao.ready()) {
     const tag = (arr, t) => arr.map((p) => ({ ...p, sub: t + (p.sub ? " · " + p.sub : "") }));
-    const [a, b, c2, d, e, pub, tx] = await Promise.all([
+    const [a, b, c2, d, e, pub, tx, st] = await Promise.all([
       Kakao.search([{ kw: "공중화장실" }, { kw: "개방화장실" }], area(1500)),
       Kakao.search([{ cat: "SW8" }], area(1500)),
       Kakao.search([{ cat: "OL7" }], area(1500)),
       Kakao.search([{ kw: "LPG충전소" }], area(2500)),
       Kakao.search([{ cat: "PK6" }], area(1000)),
       Kakao.search([{ kw: "공영주차장" }], area(1500)),
-      Kakao.search([{ kw: "택시승강장" }, { kw: "택시승차장" }, { kw: "택시정류장" }], area(1500))
+      Kakao.search([{ kw: "택시승강장" }, { kw: "택시승차장" }, { kw: "택시정류장" }], area(1500)),
+      Kakao.search([{ kw: "노상주차장" }, { kw: "노상공영주차장" }], area(1200))
     ].map((p) => p.catch(() => [])));
     wc = [...tag(a, "🚻 공중·개방"), ...tag(b.filter((p) => !/출구/.test(p.name)), "🚇 역 화장실"), ...tag(c2, "⛽ 주유소"), ...tag(d, "⛽ LPG충전소")];
-    pk = [...tag(pub, "🅿️ 공영주차장"), ...tag(e.filter((p) => !pub.some((q) => q.id === p.id)), "🅿️ 주차장"),
+    pk = [...tag(st, "🛣️ 도로변(노상)"), ...tag(pub.filter((p) => !st.some((q) => q.id === p.id)), "🅿️ 공영주차장"), ...tag(e.filter((p) => !pub.some((q) => q.id === p.id) && !st.some((q) => q.id === p.id)), "🅿️ 주차장"),
       ...tag(tx.filter((p) => /택시/.test(p.name) && !/(회사|운수|콜|대리|정비)/.test(p.name)), "🚕 택시승차대")];
   } else {
     const [a, b, c2] = await Promise.all([
@@ -221,6 +222,7 @@ async function urgent() {
       osmSearch('nwr["amenity"="fuel"]', area(1500)).catch(() => []),
       osmSearch('nwr["amenity"="parking"]["access"!~"private|no|customers"]', area(1000)).catch(() => [])
     ]);
+    c2.forEach((p) => { if (/street_side|lane|on_street/.test(JSON.stringify(p.tags || p.raw || ""))) p.name = (p.name || "") + " 노상"; });
     wc = [...a.map((p) => ({ ...p, name: p.name || "공중화장실", sub: "🚻 공중화장실" })), ...b.map((p) => ({ ...p, name: p.name || "주유소", sub: "⛽ 주유소" }))];
     pk = c2.map((p) => ({ ...p, name: p.name || "주차장", sub: "🅿️ 주차장" }));
   }
@@ -235,26 +237,30 @@ async function urgent() {
   const dedupe = (arr, cost) => arr.sort((a, b) => cost(a) - cost(b)).filter((p, i, A) => !A.slice(0, i).some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 25));
   wc = dedupe(wc, (p) => p.d);
   pk = dedupe(pk, (p) => p.d + PARK_PEN[p.kind]);          // 승차대·공영을 민영보다 먼저
-  const pairs = makePairs(wc, pk);
+  const pairs = makePairs(wc, pk), pubPairs = makePublicPairs(wc, pk);
   wc = wc.slice(0, 10); pk = pk.slice(0, 8);
   const Lw = MapX.layer("urgent-wc"), Lp = MapX.layer("urgent-pk"); Lw.clear(); Lp.clear();
   wc.forEach((p) => Lw.add({ lat: p.lat, lon: p.lon, icon: "🚻", color: "#ef4444", big: true, z: 8, onClick: () => openDetail(wcCat, p) }));
   pk.forEach((p) => Lp.add({ lat: p.lat, lon: p.lon, icon: "🅿️", color: "#3b82f6", z: 7, onClick: () => openDetail(pkCat, p) }));
   if (wc[0]) MapX.fit([[ref.lat, ref.lon], ...wc.slice(0, 3).map((p) => [p.lat, p.lon]), ...pk.slice(0, 2).map((p) => [p.lat, p.lon])]);
-  S.urgentList = { wc, pk, wcCat, pkCat, pairs };
+  S.urgentList = { wc, pk, wcCat, pkCat, pairs, pubPairs };
   renderUrgent(S.urgentList);
 }
 /* ---------- 세우고 → 다녀오기 (주차 + 화장실 짝 추천) ---------- */
-const PARK_PEN = { stand: -80, public: 0, my: -50, gas: 60, private: 250 };   // 거리(m)에 더하는 불리함
-const PARK_BADGE = { stand: "🚕 승차대", public: "🅿️ 공영", my: "⭐ 내 장소", gas: "⛽ 주유소 안", private: "🅿️ 민영" };
+const PARK_PEN = { stand: -80, public: 0, street: 10, my: -50, gas: 60, private: 250 };   // 거리(m)에 더하는 불리함
+const PARK_BADGE = { stand: "🚕 승차대", public: "🅿️ 공영", street: "🛣️ 도로변(노상)", my: "⭐ 내 장소", gas: "⛽ 주유소 안", private: "🅿️ 민영" };
+const PRIME = new Set(["stand", "public", "street", "my"]);   // 1km 안에 있으면 무조건 먼저
 function parkKind(p) {
   if (p.my) return /승차대/.test(p.sub) ? "stand" : "my";
+  const t = p.name + " " + (p.sub || "") + " " + (p.cat || "");
   if (/택시승차대/.test(p.sub || "") || (/택시/.test(p.name) && /(승강장|승차장|정류장|승차대|타는곳)/.test(p.name))) return "stand";
-  if ((p.raw && p.raw.cap != null) || /공영/.test(p.name + (p.sub || "") + (p.cat || ""))) return "public";
+  if (/노상|도로변/.test(t)) return "street";
+  if ((p.raw && p.raw.cap != null) || /공영/.test(t)) return "public";
   return "private";
 }
+const walkMin = (m) => Math.max(1, Math.round((m * 1.3) / 70));
+// ⭐ 기존 추천: 화장실 300m 안에서 세울 곳 짝짓기 (가까운 순)
 function makePairs(wc, pk) {
-  const walkMin = (m) => Math.max(1, Math.round((m * 1.3) / 70));
   const out = [];
   for (const t of wc.slice(0, 20)) {
     if (/⛽/.test(t.sub || "")) {                   // 주유소·충전소: 차 세운 채 바로 이용
@@ -275,21 +281,49 @@ function makePairs(wc, pk) {
   return out.filter((x) => { const k = x.park.id + "|" + x.toilet.id; if (seen.has(k)) return false; seen.add(k); return true; })
     .slice(0, 3).map((x) => ({ ...x, walkMin: walkMin(x.walk) }));
 }
-function pairHTML(x, i) {
+// 🅿️ 공영 추천(별도): 내 위치 1km 안 승차대·공영·도로변·내 장소
+//  - 공영주차장(노외): 주차장 안·바로 옆(100m) 화장실이 있으면 "확인됨", 없으면 "주차장 안 화장실 확인 필요"
+//  - 승차대·도로변·내 장소: 차 세우고 150m(약 2분) 안에 화장실이 있어야만 추천
+function makePublicPairs(wc, pk) {
+  const out = [];
+  for (const p of pk) {
+    if (!PRIME.has(p.kind) || p.d > 1000) continue;
+    let best = null;
+    for (const t of wc) {
+      if (/⛽/.test(t.sub || "")) continue;
+      const w = distanceM(p.lat, p.lon, t.lat, t.lon);
+      if (!best || w < best.walk) best = { toilet: t, walk: w };
+    }
+    if (p.kind === "public") {
+      if (best && best.walk <= 100) out.push({ park: p, ...best, inside: true, cost: p.d });
+      else out.push({ park: p, toilet: null, walk: 0, inside: false, cost: p.d + 200 });
+    } else if (best && best.walk <= 150) {
+      out.push({ park: p, ...best, cost: p.d + best.walk * 2 + PARK_PEN[p.kind] });
+    }
+  }
+  out.sort((a, b) => a.cost - b.cost);
+  return out.slice(0, 3).map((x) => ({ ...x, walkMin: walkMin(x.walk) }));
+}
+function pairHTML(x, i, pre = "r") {
   const pk = x.park, t = x.toilet;
-  const how = pk.kind === "gas" ? `차 세운 채 바로 이용` : `🚶 걸어서 약 ${x.walkMin}분 (${fmtDist(x.walk)})`;
-  return `<button class="pair" data-i="r${i}"><span class="pn">${i + 1}</span>
+  const how = pk.kind === "gas" ? `차 세운 채 바로 이용`
+    : !t ? `주차장 안 화장실 (확인 필요)`
+    : x.inside ? `주차장 안·바로 옆 화장실 ✅` : `🚶 걸어서 약 ${x.walkMin}분 (${fmtDist(x.walk)})`;
+  return `<button class="pair" data-i="${pre}${i}"><span class="pn">${i + 1}</span>
     <span class="pbody"><b>${PARK_BADGE[pk.kind]} · ${esc(pk.name)}</b>
-    <small>세우고 → 🚻 ${esc(t.name)} · ${how}</small></span>
+    <small>${t ? `세우고 → 🚻 ${esc(t.name)} · ${how}` : `세우고 → 🚻 ${how}`}</small></span>
     <span class="dist">${fmtDist(pk.d)}<small>세울 곳까지</small></span></button>`;
 }
 
-function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [] }) {
+function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
   const top = wc[0];
   let h = "";
   if (pairs.length) {
-    h += `<div class="sec">⭐ 추천: 세우고 → 다녀오기 <span class="muted small">(승차대·공영 우선)</span></div>` + pairs.map(pairHTML).join("");
+    h += `<div class="sec">⭐ 추천: 세우고 → 다녀오기 <span class="muted small">(가까운 순)</span></div>` + pairs.map((x, i) => pairHTML(x, i, "r")).join("");
   }
+  h += `<div class="sec">🅿️ 공영 추천: 세우고 → 다녀오기 <span class="muted small">(1km 안 · 가까운 순)</span></div>`
+    + (pubPairs.length ? pubPairs.map((x, i) => pairHTML(x, i, "q")).join("")
+      : `<p class="small muted" style="margin:0 0 10px">1km 안에서 공영주차장이나, 화장실이 바로 옆(150m 안)에 있는 승차대·도로변 주차장을 찾지 못했어요.</p>`);
   if (top) {
     const n = navLinks(top);
     h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 화장실: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtDist(top.d)}</b> · ${fmtDrive(top.d)}
@@ -303,9 +337,11 @@ function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [] }) {
   $("#shBody").onclick = (e) => {
     const b = e.target.closest("[data-i]"); if (!b) return;
     const k = b.dataset.i;
-    if (k[0] === "r") {                               // 짝 추천: 세울 곳으로 길안내
-      const x = pairs[+k.slice(1)];
+    if (k[0] === "r" || k[0] === "q") {              // 짝 추천: 세울 곳으로 길안내
+      const x = (k[0] === "q" ? pubPairs : pairs)[+k.slice(1)];
       const note = x.park.kind === "gas" ? `⛽ 여기서 차를 세운 채 화장실을 이용할 수 있어요 (주유·충전소 화장실).`
+        : !x.toilet ? `🅿️ 공영주차장 안 화장실을 이용하세요. (화장실이 없는 곳도 있으니 관리소에 확인)`
+        : x.inside ? `🅿️ 여기 세우고 → 주차장 안·바로 옆 <b>🚻 ${esc(x.toilet.name)}</b>`
         : `🅿️ 여기 세우고 → 🚶 약 ${x.walkMin}분 걸어서 <b>🚻 ${esc(x.toilet.name)}</b>`;
       openDetail({ ...pkCat, name: "세우고 → 다녀오기" }, { ...x.park, note });
       return;

@@ -4,7 +4,7 @@
 const CATS = [
   { id: "taxi", icon: "🚕", name: "승차대", color: "#f5b700", local: () => TAXI_STANDS, kakao: [{ kw: "택시승강장" }, { kw: "택시승차장" }, { kw: "택시정류장" }, { kw: "택시타는곳" }], osm: 'nwr["amenity"="taxi"]', alsoOsm: true, widen: true, filter: (p) => /택시/.test(p.name + p.sub) && !/(회사|운수|콜|대리|기사식당|정비|카센터|협동조합|공업사)/.test(p.name) },
   { id: "food", icon: "🍚", name: "기사식당", color: "#fb923c", widen: true, kakao: [{ kw: "기사식당" }], osm: 'nwr["amenity"="restaurant"]["name"~"기사"]' },
-  { id: "park", icon: "🅿️", name: "주차장", color: "#3b82f6", widen: true, local: () => BUNDANG_PARKING, kakao: [{ cat: "PK6" }], osm: 'nwr["amenity"="parking"]["access"!~"private|no|customers"]' },
+  { id: "park", icon: "🅿️", name: "주차장", color: "#3b82f6", widen: true, local: () => BUNDANG_PARKING, kakao: [{ cat: "PK6" }, { kw: "공영주차장" }, { kw: "노상주차장" }], osm: 'nwr["amenity"="parking"]["access"!~"private|no|customers"]' },
   { id: "wc", icon: "🚻", name: "화장실", color: "#ef4444", widen: true, kakao: [{ kw: "공중화장실" }, { kw: "개방화장실" }], osm: 'nwr["amenity"="toilets"]' },
   { id: "lpg", icon: "⛽", name: "LPG충전", color: "#10b981", widen: true, kakao: [{ kw: "LPG충전소" }], osm: 'nwr["amenity"="fuel"]["fuel:lpg"="yes"]' },
   { id: "bridge", icon: "🌉", name: "한강 다리", color: "#eab308", local: () => BRIDGES },
@@ -63,7 +63,7 @@ const Kakao = (() => {
     const seen = new Set();
     return all.filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => ({
       id: "k" + x.id, kid: x.id, cat: x.category_name || "", name: x.place_name, lat: +x.y, lon: +x.x, addr: x.road_address_name || x.address_name,
-      tel: x.phone, url: x.place_url, sub: (x.category_name || "").split(">").slice(-1)[0].trim()
+      tel: x.phone, url: x.place_url, sub: /노상|도로변/.test(x.place_name) ? "🛣️ 도로변(노상) 주차장" : (/주차장/.test(x.category_name || "") && /공영/.test(x.place_name + (x.category_name || ""))) ? "🅿️ 공영주차장" : (x.category_name || "").split(">").slice(-1)[0].trim()
     }));
   }
   return { load, ready, search, key };

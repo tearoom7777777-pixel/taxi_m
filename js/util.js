@@ -29,7 +29,10 @@ function toast(msg, ms = 2600) {
 function navLinks(p) {
   const n = encodeURIComponent(p.name), la = p.lat, lo = p.lon;
   const m = isMobile();
-  const kakaoTo = p.kid ? `https://map.kakao.com/link/to/${p.kid}` : `https://map.kakao.com/link/to/${n},${la},${lo}`;
+  // 출발지(내 위치)와 도착지 이름·좌표를 함께 넘겨서 카카오맵이 바로 경로를 계산하게 함
+  const me = typeof S !== "undefined" && S.me;
+  const kakaoTo = me ? `https://map.kakao.com/link/by/car/${encodeURIComponent("내 위치")},${me.lat.toFixed(6)},${me.lon.toFixed(6)}/${n},${la},${lo}`
+    : `https://map.kakao.com/link/to/${n},${la},${lo}`;
   return {
     kakao: kakaoTo,
     kakaoWeb: `https://map.kakao.com/link/to/${n},${la},${lo}`,
