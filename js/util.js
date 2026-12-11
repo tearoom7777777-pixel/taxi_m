@@ -1,0 +1,36 @@
+// 공통 도우미
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+function distanceM(a, b, c, d) {
+  const R = 6371000, t = Math.PI / 180;
+  const x = Math.sin(((c - a) * t) / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin(((d - b) * t) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+const fmtDist = (m) => (m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`);
+// 시내 주행 대략 시간 (평균 약 27km/h + 출발 1분, 실제는 교통 상황에 따라 다름)
+const fmtDrive = (m) => { const min = Math.max(1, Math.round(m / 1000 * 2.2 + 1)); return `차로 약 ${min}분`; };
+const won = (n) => n.toLocaleString("ko-KR") + "원";
+const hhmmss = (d = new Date()) => d.toTimeString().slice(0, 8);
+
+function toast(msg, ms = 2600) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+
+// 내비 앱 연결 (카카오맵 · T맵 · 네이버지도)
+function navLinks(p) {
+  const n = encodeURIComponent(p.name), la = p.lat, lo = p.lon;
+  const m = isMobile();
+  return {
+    kakao: m ? `kakaomap://route?ep=${la},${lo}&by=CAR` : `https://map.kakao.com/link/to/${n},${la},${lo}`,
+    kakaoWeb: `https://map.kakao.com/link/to/${n},${la},${lo}`,
+    tmap: `tmap://route?goalname=${n}&goalx=${lo}&goaly=${la}`,
+    naver: m ? `nmap://route/car?dlat=${la}&dlng=${lo}&dname=${n}&appname=taxi.mate` : `https://map.naver.com/p/search/${n}`
+  };
+}

@@ -1,0 +1,117 @@
+// 장소 찾기 : 카카오 장소검색(키가 있을 때) → 없으면 OpenStreetMap(Overpass)
+// 앱에 들어 있는 자료: 서울·인천 택시승차대, 한강 다리, 분당구 공영주차장
+
+const CATS = [
+  { id: "taxi", icon: "🚕", name: "승차대", color: "#f5b700", local: () => TAXI_STANDS, kakao: [{ kw: "택시승강장" }, { kw: "택시승차장" }], osm: 'nwr["amenity"="taxi"]' },
+  { id: "food", icon: "🍚", name: "기사식당", color: "#fb923c", kakao: [{ kw: "기사식당" }], osm: 'nwr["amenity"="restaurant"]["name"~"기사"]' },
+  { id: "park", icon: "🅿️", name: "주차장", color: "#3b82f6", kakao: [{ cat: "PK6" }], osm: 'nwr["amenity"="parking"]["access"!~"private|no|customers"]' },
+  { id: "wc", icon: "🚻", name: "화장실", color: "#ef4444", kakao: [{ kw: "공중화장실" }, { kw: "개방화장실" }], osm: 'nwr["amenity"="toilets"]' },
+  { id: "lpg", icon: "⛽", name: "LPG충전", color: "#10b981", kakao: [{ kw: "LPG충전소" }], osm: 'nwr["amenity"="fuel"]["fuel:lpg"="yes"]' },
+  { id: "bridge", icon: "🌉", name: "한강 다리", color: "#eab308", local: () => BRIDGES },
+  { id: "hotel", icon: "🏨", name: "호텔", color: "#a855f7", kakao: [{ kw: "호텔", cat: "AD5" }], osm: 'nwr["tourism"="hotel"]' },
+  { id: "univ", icon: "🎓", name: "대학교", color: "#0ea5e9", kakao: [{ kw: "대학교", cat: "SC4" }], osm: 'nwr["amenity"="university"]', filter: (p) => /대학교|대학$/.test(p.name) && !/(학과|학부|기숙사|주차|정문|후문|도서관|연구)/.test(p.name) },
+  { id: "hosp", icon: "🏥", name: "큰 병원", color: "#f43f5e", kakao: [{ kw: "종합병원", cat: "HP8" }, { kw: "대학병원", cat: "HP8" }, { kw: "응급실", cat: "HP8" }], osm: 'nwr["amenity"="hospital"]' },
+  { id: "term", icon: "🚌", name: "터미널", color: "#14b8a6", kakao: [{ kw: "버스터미널" }, { kw: "고속버스터미널" }], osm: 'nwr["amenity"="bus_station"]', filter: (p) => /터미널/.test(p.name) },
+  { id: "sub", icon: "🚇", name: "전철역", color: "#6366f1", kakao: [{ cat: "SW8" }], osm: 'nwr["railway"="station"]', filter: (p) => !/출구|입구|화장실/.test(p.name) },
+  { id: "tour", icon: "📸", name: "관광명소", color: "#ec4899", kakao: [{ cat: "AT4" }], osm: 'nwr["tourism"~"attraction|museum"]' },
+  { id: "gov", icon: "🏛️", name: "관공서", color: "#64748b", kakao: [{ kw: "시청", cat: "PO3" }, { kw: "구청", cat: "PO3" }, { kw: "행정복지센터", cat: "PO3" }, { kw: "주민센터", cat: "PO3" }, { kw: "보건소" }], osm: 'nwr["amenity"~"townhall|clinic"]["name"~"청|센터|보건소"]', filter: (p) => /(시청|구청|군청|행정복지센터|주민센터|보건소)$/.test(p.name.replace(/\s|\(.*\)/g, "")) },
+  { id: "police", icon: "👮", name: "경찰", color: "#2563eb", kakao: [{ kw: "경찰서" }, { kw: "지구대" }, { kw: "파출소" }], osm: 'nwr["amenity"="police"]', filter: (p) => /(경찰서|지구대|파출소|경찰청)$/.test(p.name.replace(/\s|\(.*\)/g, "")) },
+  { id: "law", icon: "⚖️", name: "법원·세무서", color: "#78716c", kakao: [{ kw: "법원" }, { kw: "세무서" }, { kw: "지방국세청" }], osm: 'nwr["amenity"="courthouse"]', filter: (p) => /(법원|세무서|국세청|등기소)/.test(p.name) && !/(법무사|변호사|세무사|회계)/.test(p.name) },
+  { id: "bdpark", icon: "🅿️", name: "분당 공영", color: "#ffc629", special: true, local: () => BUNDANG_PARKING }
+];
+const catById = (id) => CATS.find((c) => c.id === id);
+
+/* ---------- 카카오 ---------- */
+const Kakao = (() => {
+  let p = null;
+  const key = () => store.get("tm_kakao_key", "") || CONFIG.KAKAO_JS_KEY;
+  function load() {
+    if (!key()) return Promise.resolve(false);
+    if (p) return p;
+    p = new Promise((ok) => {
+      const s = document.createElement("script");
+      s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${key()}&libraries=services&autoload=false`;
+      s.onload = () => { try { kakao.maps.load(() => ok(true)); } catch { ok(false); } };
+      s.onerror = () => ok(false);
+      document.head.appendChild(s);
+      setTimeout(() => ok(false), 10000);
+    });
+    return p;
+  }
+  const ready = () => typeof kakao !== "undefined" && kakao.maps?.services;
+  function run(q, opt) {
+    return new Promise((ok) => {
+      const ps = new kakao.maps.services.Places();
+      const cb = (r, st) => ok(st === kakao.maps.services.Status.OK ? r : []);
+      if (q.kw) ps.keywordSearch(q.kw, cb, { ...opt, ...(q.cat ? { category_group_code: q.cat } : {}) });
+      else ps.categorySearch(q.cat, cb, opt);
+    });
+  }
+  // 지도 화면 안(rect) 또는 내 위치 주변(radius)에서 찾기
+  async function search(qs, area) {
+    const opt = area.rect
+      ? { rect: `${area.rect.w},${area.rect.s},${area.rect.e},${area.rect.n}` }
+      : { location: new kakao.maps.LatLng(area.lat, area.lon), radius: area.radius || 2000, sort: kakao.maps.services.SortBy.DISTANCE };
+    const all = [];
+    for (const q of qs) {
+      for (let page = 1; page <= (area.pages || 2); page++) {
+        const r = await run(q, { ...opt, page, size: 15 });
+        all.push(...r);
+        if (r.length < 15) break;
+      }
+    }
+    const seen = new Set();
+    return all.filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => ({
+      id: "k" + x.id, name: x.place_name, lat: +x.y, lon: +x.x, addr: x.road_address_name || x.address_name,
+      tel: x.phone, url: x.place_url, sub: (x.category_name || "").split(">").slice(-1)[0].trim()
+    }));
+  }
+  return { load, ready, search, key };
+})();
+
+/* ---------- OpenStreetMap (키가 없을 때) ---------- */
+const OSM_EP = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+async function overpass(q) {
+  let err;
+  for (const u of OSM_EP) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch(u, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      if (j.elements) return j.elements;
+    } catch (e) { err = e; } finally { clearTimeout(t); }
+  }
+  throw err || new Error("overpass");
+}
+async function osmSearch(sel, area) {
+  const where = area.rect ? `(${area.rect.s},${area.rect.w},${area.rect.n},${area.rect.e})` : `(around:${area.radius || 2000},${area.lat},${area.lon})`;
+  const els = await overpass(`[out:json][timeout:20];${sel}${where};out center tags 80;`);
+  return els.map((e) => ({
+    id: "o" + e.type[0] + e.id, name: e.tags?.name || e.tags?.["name:ko"] || "", lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon,
+    addr: [e.tags?.["addr:city"], e.tags?.["addr:street"], e.tags?.["addr:housenumber"]].filter(Boolean).join(" "), tel: e.tags?.phone || "",
+    sub: e.tags?.opening_hours ? "운영 " + e.tags.opening_hours : ""
+  })).filter((p) => p.lat);
+}
+
+/* ---------- 통합 ---------- */
+async function findPlaces(cat, area) {
+  let list = [];
+  if (cat.local) {
+    list = cat.local().map((x, i) => ({ id: cat.id + i, name: x.n, lat: x.la, lon: x.lo, addr: x.a || "", sub: x.g || "", raw: x }));
+    if (area.rect) {
+      const r = area.rect, pad = 0.02;
+      list = list.filter((p) => p.lat > r.s - pad && p.lat < r.n + pad && p.lon > r.w - pad && p.lon < r.e + pad);
+    }
+  }
+  if (cat.kakao && Kakao.ready()) {
+    const k = await Kakao.search(cat.kakao, area).catch(() => []);
+    list.push(...k.filter((p) => !list.some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 40)));
+  } else if (cat.osm && !cat.special) {
+    const o = await osmSearch(cat.osm, area).catch(() => null);
+    if (o) list.push(...o.map((p) => ({ ...p, name: p.name || cat.name })));
+    else if (!list.length) throw new Error("osm");
+  }
+  if (cat.filter) list = list.filter((p) => cat.local && p.raw ? true : cat.filter(p));
+  return list;
+}

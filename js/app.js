@@ -1,0 +1,279 @@
+// 화면 동작
+const REGIONS = [
+  ["서울", 37.5663, 126.9779], ["인천", 37.4563, 126.7052], ["성남·분당", 37.3838, 127.1230], ["수원", 37.2636, 127.0286],
+  ["용인", 37.2800, 127.1200], ["일산", 37.6584, 126.7700], ["평촌", 37.3943, 126.9568], ["안양", 37.4013, 126.9227]
+];
+const S = {
+  me: null, follow: true, active: store.get("tm_active", ["taxi"]), results: {}, lastCat: null,
+  gpsMode: store.get("tm_gps", "30"), timer: null, watchId: null, wake: null
+};
+
+/* ---------- 시작 ---------- */
+(async function start() {
+  if (store.get("tm_night", true)) document.body.classList.add("night"); else document.body.classList.remove("night");
+  const last = store.get("tm_last", [37.5663, 126.9779]);
+  const eng = await MapX.init(true, last);
+  MapX.onMove((t) => { if (t === "drag" && S.follow) setFollow(false); });
+  buildUI();
+  if (eng !== "kakao" && Kakao.key()) toast("카카오 지도를 불러오지 못했어요. 키·도메인 등록을 확인해 주세요.", 4000);
+  startGPS();
+  S.active.forEach((id) => showCat(catById(id), false));
+})();
+
+function buildUI() {
+  $("#regions").innerHTML = `<button class="rg me" data-me>📍 내 위치</button>` + REGIONS.map((r, i) => `<button class="rg" data-r="${i}">${r[0]}</button>`).join("");
+  $("#regions").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.me != null) { setFollow(true); if (S.me) MapX.setView(S.me.lat, S.me.lon, 16); else locateOnce(); return; }
+    const r = REGIONS[+b.dataset.r]; setFollow(false); MapX.setView(r[1], r[2], 14);
+    setTimeout(refreshActive, 700);
+  };
+  $("#cats").innerHTML = CATS.map((c) => `<button class="cat ${c.special ? "special" : ""} ${S.active.includes(c.id) ? "on" : ""}" data-c="${c.id}" style="--c:${c.color}"><i>${c.icon}</i><span>${c.name}</span></button>`).join("");
+  $("#cats").onclick = (e) => {
+    const b = e.target.closest("[data-c]"); if (!b) return;
+    const c = catById(b.dataset.c);
+    if (S.active.includes(c.id) && S.lastCat === c.id) { // 두 번째 누르면 끄기
+      S.active = S.active.filter((x) => x !== c.id); b.classList.remove("on"); MapX.layer(c.id).clear(); closeSheet();
+    } else {
+      if (!S.active.includes(c.id)) S.active.push(c.id);
+      b.classList.add("on"); showCat(c, true);
+    }
+    store.set("tm_active", S.active);
+  };
+  $("#urgentBtn").onclick = urgent;
+  $("#followBtn").onclick = () => { setFollow(!S.follow); if (S.follow && S.me) MapX.setView(S.me.lat, S.me.lon, 16); };
+  $("#refreshBtn").onclick = () => { locateOnce(true); refreshActive(); };
+  $("#searchHereBtn").onclick = () => { refreshActive(); toast("🔍 지금 보이는 지역에서 다시 찾았어요"); };
+  $("#trafficBtn").onclick = () => {
+    const on = !$("#trafficBtn").classList.contains("on");
+    if (MapX.setTraffic(on)) { $("#trafficBtn").classList.toggle("on", on); toast(on ? "🚦 실시간 교통정보 켬 (초록 원활 · 노랑 서행 · 빨강 정체)" : "교통정보 끔"); }
+    else toast("🚦 실시간 교통정보는 카카오 지도 키가 있어야 보여요. ⚙️ 설정에서 넣어 주세요.", 4000);
+  };
+  $("#shClose").onclick = closeSheet;
+  $("#grab").onclick = () => $("#sheet").classList.toggle("min");
+  initSettings();
+  setFollow(S.follow);
+}
+
+function setFollow(on) { S.follow = on; $("#followBtn").classList.toggle("on", on); }
+
+/* ---------- 위치 (30초 · 1분 · 실시간) ---------- */
+function startGPS() {
+  clearInterval(S.timer); if (S.watchId != null) navigator.geolocation?.clearWatch(S.watchId); S.watchId = null;
+  if (!navigator.geolocation) { $("#gpsInfo").textContent = "이 기기는 위치 기능이 없어요"; return; }
+  if (S.gpsMode === "live") {
+    S.watchId = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+  } else {
+    locateOnce();
+    S.timer = setInterval(() => locateOnce(), +S.gpsMode * 1000);
+  }
+}
+function locateOnce(manual) {
+  if (manual) $("#refreshBtn").classList.add("spin");
+  navigator.geolocation?.getCurrentPosition((p) => { onPos(p); if (manual) { setFollow(true); MapX.setView(S.me.lat, S.me.lon, 16); } }, onErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function onPos(p) {
+  $("#refreshBtn").classList.remove("spin");
+  const first = !S.me;
+  S.me = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, at: new Date(), speed: p.coords.speed };
+  store.set("tm_last", [S.me.lat, S.me.lon]);
+  MapX.setMe(S.me.lat, S.me.lon, Math.min(S.me.acc, 300));
+  if (S.follow) MapX.setView(S.me.lat, S.me.lon, first ? 16 : undefined);
+  const g = $("#gpsInfo"); g.classList.add("live");
+  g.textContent = `${hhmmss(S.me.at)} 갱신 · ±${Math.round(S.me.acc)}m · ${S.gpsMode === "live" ? "실시간" : S.gpsMode === "60" ? "1분마다" : "30초마다"}`;
+  if (first) setTimeout(refreshActive, 600);
+}
+function onErr(e) {
+  $("#refreshBtn").classList.remove("spin");
+  $("#gpsInfo").classList.remove("live");
+  $("#gpsInfo").textContent = e.code === 1 ? "위치 권한이 꺼져 있어요" : "GPS 신호를 찾는 중…";
+  if (e.code === 1) toast("📵 휴대폰 설정과 크롬에서 위치 권한을 허용해 주세요.", 4000);
+}
+
+/* ---------- 분류별 찾기 ---------- */
+function searchArea() {
+  const z = MapX.getZoom();
+  if (z >= 13) return { rect: MapX.getBounds(), pages: 2 };
+  const c = MapX.getCenter(); return { lat: c.lat, lon: c.lon, radius: 4000, pages: 2 };
+}
+function refreshActive() { S.active.forEach((id) => showCat(catById(id), false)); }
+
+async function showCat(c, openList) {
+  if (!c) return;
+  S.lastCat = c.id;
+  if (openList) openSheet(`${c.icon} ${c.name}`, `<div class="empty"><span class="fab spin" style="display:inline-grid;width:auto;height:auto;background:none;box-shadow:none;border:0">⟳</span> 찾는 중…</div>`);
+  let list;
+  try { list = await findPlaces(c, c.local && !c.kakao ? {} : searchArea()); }
+  catch { if (openList) openSheet(`${c.icon} ${c.name}`, `<div class="empty">지금은 장소 정보를 불러오지 못했어요.<br>잠시 뒤 다시 누르거나, ⚙️ 설정에서 카카오 키를 넣으면 더 잘 찾아요.</div>`); return; }
+  const ref = S.me || MapX.getCenter();
+  list.forEach((p) => (p.d = distanceM(ref.lat, ref.lon, p.lat, p.lon)));
+  list.sort((a, b) => a.d - b.d);
+  S.results[c.id] = list;
+  const L = MapX.layer(c.id); L.clear();
+  list.slice(0, c.id === "bridge" ? 99 : 80).forEach((p) => {
+    if (c.id === "bridge") L.add({ lat: p.lat, lon: p.lon, label: "🌉 " + p.name, z: 2, onClick: () => openDetail(c, p) });
+    else L.add({ lat: p.lat, lon: p.lon, icon: c.icon, color: c.color, big: c.special, z: c.special ? 6 : 3, onClick: () => openDetail(c, p) });
+  });
+  if (openList) {
+    if (c.special) { MapX.fit(list.map((p) => [p.lat, p.lon])); }
+    renderList(c, list);
+  }
+}
+
+function itemHTML(c, p, i) {
+  const extra = c.id === "bdpark" ? ` · ${p.raw.cap}면 · 1일 ${won(p.raw.day)}` : "";
+  return `<button class="item" data-i="${i}" style="--c:${c.color}"><span class="ic">${c.icon}</span>
+    <span style="min-width:0"><b>${esc(p.name)}</b><small>${esc(p.sub || "")}${p.sub && p.addr ? " · " : ""}${esc(p.addr || "")}${extra}</small></span>
+    <span class="dist">${fmtDist(p.d)}<small>${S.me ? "내 위치에서" : "지도 중심"}</small></span></button>`;
+}
+function renderList(c, list) {
+  const note = c.id === "taxi" ? `<div class="note">서울·인천은 공공데이터 승차대, 그 밖의 지역은 ${Kakao.ready() ? "카카오맵" : "OpenStreetMap"} 검색 결과예요. 인천은 주소로 찾은 근사 위치입니다.</div>`
+    : c.id === "bdpark" ? `<div class="note">🌙 <b>퇴근 후 택시 주차</b>: 모두 24시간 운영 · 1일권 대부분 6,000원 · 월정기권 60,000원(가능한 곳). 실시간 빈자리는 각 주차장에서 <b>카카오맵/T맵</b> 버튼으로 확인하세요.</div>`
+    : c.id === "wc" ? `<div class="note">공중·개방화장실 외에 <b>지하철역·주유소·LPG충전소</b> 화장실도 쓸 수 있어요. 🚻 급해요 버튼은 이것까지 한꺼번에 찾아줘요.</div>` : "";
+  openSheet(`${c.icon} ${c.name} · ${list.length}곳`, note + (list.length ? list.slice(0, 60).map((p, i) => itemHTML(c, p, i)).join("") : `<div class="empty">이 지역에는 찾은 곳이 없어요.<br>지도를 옮기고 🔍 버튼을 눌러 보세요.</div>`));
+  $("#shBody").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) openDetail(c, list[+b.dataset.i]); };
+}
+
+/* ---------- 상세 ---------- */
+function openDetail(c, p) {
+  MapX.setView(p.lat, p.lon, 17); setFollow(false);
+  const n = navLinks({ name: p.name, lat: p.lat, lon: p.lon });
+  const d = S.me ? distanceM(S.me.lat, S.me.lon, p.lat, p.lon) : null;
+  let body = `<div class="detail"><h3>${c.icon} ${esc(p.name)}</h3><p>${esc(p.sub || "")}</p><p>${esc(p.addr || "")}</p>
+    ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtDist(d)} · ${fmtDrive(d)}</p>` : ""}</div>
+    <div class="navs"><a class="nav kakao" href="${n.kakao}"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
+  if (c.id === "bdpark") body += parkHTML(p.raw);
+  body += `<div class="row">${p.tel ? `<a class="btn ghost" href="tel:${esc(p.tel)}">📞 ${esc(p.tel)}</a>` : ""}
+    ${p.url ? `<a class="btn ghost" href="${esc(p.url)}" target="_blank" rel="noopener">ℹ️ 카카오맵 상세·후기</a>` : `<a class="btn ghost" href="${n.kakaoWeb}" target="_blank" rel="noopener">🗺️ 카카오맵에서 보기</a>`}
+    <button class="btn ghost" id="backList">← 목록</button></div>`;
+  openSheet(`${c.icon} ${c.name}`, body);
+  $("#sheet").classList.remove("min");
+  $("#backList").onclick = () => (S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
+  if (c.id === "bdpark") bindCalc(p.raw);
+}
+
+// 분당 공영주차장 요금
+function parkFee(r, min) {
+  if (r.bf === 0 && r.af === 0) return 0;
+  let cost = min <= r.bt ? r.bf : r.bf + Math.ceil((min - r.bt) / r.at) * r.af;
+  if (r.day > 0) { const days = Math.floor(min / 1440), rest = min - days * 1440; cost = days * r.day + Math.min(rest ? (rest <= r.bt ? r.bf : r.bf + Math.ceil((rest - r.bt) / r.at) * r.af) : 0, r.day); }
+  return cost;
+}
+function parkHTML(r) {
+  const q = encodeURIComponent(r.n);
+  return `<div class="kv">
+      <div class="hl"><small>주차 면수</small><b>${r.cap}면</b></div>
+      <div class="hl"><small>운영</small><b>${r.hr === "00:00-23:59" ? "24시간" : esc(r.hr)}</b></div>
+      <div><small>기본</small><b>${r.bt}분 ${won(r.bf)}</b></div>
+      <div><small>추가</small><b>${r.at}분당 ${won(r.af)}</b></div>
+      <div class="hl"><small>1일 주차권</small><b>${r.day ? won(r.day) : "없음"}</b></div>
+      <div class="hl"><small>월 정기권</small><b>${r.mon ? won(r.mon) : "문의"}</b></div>
+    </div>
+    <div class="calc"><div class="res"><span>🧮 <span id="calcH">10시간</span> 세우면</span><b id="calcFee"></b></div>
+      <input type="range" id="calcR" min="1" max="48" value="20" step="1"><small class="muted">30분 단위 · 1일권 자동 적용 · 할인: ${esc(r.note)}</small></div>
+    <div class="note">🔄 <b>실시간 빈자리</b>는 공개된 무료 자료가 없어 앱에서 바로 보여 드리지 못해요. 아래 버튼으로 카카오맵·T맵에서 확인하세요 (주차장 연동 시 남은 면수 표시).
+      <div class="row"><a class="btn" href="https://map.kakao.com/link/search/${q}" target="_blank" rel="noopener">🟡 카카오맵 빈자리</a><a class="btn ghost" href="tmap://search?name=${q}">🚗 T맵 빈자리</a></div></div>
+    <p class="small muted">결제 ${esc(r.pay)} · ${esc(r.org)} · 자료 기준일 ${esc(r.d)}</p>`;
+}
+function bindCalc(r) {
+  const upd = () => { const half = +$("#calcR").value, min = half * 30; $("#calcH").textContent = `${Math.floor(min / 60)}시간${min % 60 ? " 30분" : ""}`; $("#calcFee").textContent = won(parkFee(r, min)); };
+  $("#calcR").oninput = upd; upd();
+}
+
+/* ---------- 🚻 급해요 ---------- */
+async function urgent() {
+  openSheet("🚻 급해요! 가까운 곳 찾는 중…", `<div class="empty">📍 내 위치 확인 중…</div>`);
+  if (!S.me) {
+    try { await new Promise((ok, no) => navigator.geolocation.getCurrentPosition((p) => { onPos(p); ok(); }, no, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 })); }
+    catch { openSheet("🚻 급해요!", `<div class="empty">위치를 알 수 없어 지도 가운데를 기준으로 찾을게요.</div>`); }
+  }
+  const ref = S.me || MapX.getCenter();
+  setFollow(true); MapX.setView(ref.lat, ref.lon, 16);
+  const area = (r) => ({ lat: ref.lat, lon: ref.lon, radius: r, pages: 1 });
+  const wcCat = { icon: "🚻", name: "화장실", color: "#ef4444", id: "wc", urgent: true };
+  const pkCat = { icon: "🅿️", name: "세울 곳", color: "#3b82f6", id: "park", urgent: true };
+  let wc = [], pk = [];
+  if (Kakao.ready()) {
+    const tag = (arr, t) => arr.map((p) => ({ ...p, sub: t + (p.sub ? " · " + p.sub : "") }));
+    const [a, b, c2, d, e] = await Promise.all([
+      Kakao.search([{ kw: "공중화장실" }, { kw: "개방화장실" }], area(1500)),
+      Kakao.search([{ cat: "SW8" }], area(1500)),
+      Kakao.search([{ cat: "OL7" }], area(1500)),
+      Kakao.search([{ kw: "LPG충전소" }], area(2500)),
+      Kakao.search([{ cat: "PK6" }], area(1000))
+    ].map((p) => p.catch(() => [])));
+    wc = [...tag(a, "🚻 공중·개방"), ...tag(b.filter((p) => !/출구/.test(p.name)), "🚇 역 화장실"), ...tag(c2, "⛽ 주유소"), ...tag(d, "⛽ LPG충전소")];
+    pk = tag(e, "🅿️ 주차장");
+  } else {
+    const [a, b, c2] = await Promise.all([
+      osmSearch('nwr["amenity"="toilets"]', area(1500)).catch(() => []),
+      osmSearch('nwr["amenity"="fuel"]', area(1500)).catch(() => []),
+      osmSearch('nwr["amenity"="parking"]["access"!~"private|no|customers"]', area(1000)).catch(() => [])
+    ]);
+    wc = [...a.map((p) => ({ ...p, name: p.name || "공중화장실", sub: "🚻 공중화장실" })), ...b.map((p) => ({ ...p, name: p.name || "주유소", sub: "⛽ 주유소" }))];
+    pk = c2.map((p) => ({ ...p, name: p.name || "주차장", sub: "🅿️ 주차장" }));
+  }
+  const stands = TAXI_STANDS.filter((s) => distanceM(ref.lat, ref.lon, s.la, s.lo) < 1200).map((s, i) => ({ id: "ts" + i, name: s.n, lat: s.la, lon: s.lo, addr: s.a, sub: "🚕 택시승차대" }));
+  const bd = BUNDANG_PARKING.filter((s) => distanceM(ref.lat, ref.lon, s.la, s.lo) < 2000).map((s, i) => ({ id: "bd" + i, name: s.n, lat: s.la, lon: s.lo, addr: s.a, sub: "🅿️ 공영 · " + s.cap + "면" }));
+  pk.push(...stands, ...bd);
+  [wc, pk].forEach((arr) => arr.forEach((p) => (p.d = distanceM(ref.lat, ref.lon, p.lat, p.lon))));
+  const dedupe = (arr) => arr.sort((a, b) => a.d - b.d).filter((p, i, A) => !A.slice(0, i).some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 25));
+  wc = dedupe(wc).slice(0, 10); pk = dedupe(pk).slice(0, 8);
+  const Lw = MapX.layer("urgent-wc"), Lp = MapX.layer("urgent-pk"); Lw.clear(); Lp.clear();
+  wc.forEach((p) => Lw.add({ lat: p.lat, lon: p.lon, icon: "🚻", color: "#ef4444", big: true, z: 8, onClick: () => openDetail(wcCat, p) }));
+  pk.forEach((p) => Lp.add({ lat: p.lat, lon: p.lon, icon: "🅿️", color: "#3b82f6", z: 7, onClick: () => openDetail(pkCat, p) }));
+  if (wc[0]) MapX.fit([[ref.lat, ref.lon], ...wc.slice(0, 3).map((p) => [p.lat, p.lon]), ...pk.slice(0, 2).map((p) => [p.lat, p.lon])]);
+  S.urgentList = { wc, pk, wcCat, pkCat };
+  renderUrgent(S.urgentList);
+}
+function renderUrgent({ wc, pk, wcCat, pkCat }) {
+  const top = wc[0];
+  let h = "";
+  if (top) {
+    const n = navLinks({ name: top.name, lat: top.lat, lon: top.lon });
+    h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 곳: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtDist(top.d)}</b> · ${fmtDrive(top.d)}
+      <div class="navs" style="margin-bottom:0"><a class="nav kakao" href="${n.kakao}"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div></div>`;
+  }
+  h += `<div class="sec">🚻 화장실 (가까운 순)</div>` + (wc.length ? wc.map((p, i) => itemHTML(wcCat, p, "w" + i)).join("") : `<div class="empty">1.5km 안에서 찾지 못했어요. 지하철역·주유소·편의점 큰 건물 화장실을 이용해 보세요.</div>`);
+  h += `<div class="sec">🅿️ 택시 잠깐 세울 곳</div>` + (pk.length ? pk.map((p, i) => itemHTML(pkCat, p, "p" + i)).join("") : `<div class="empty">가까운 주차장을 찾지 못했어요.</div>`);
+  h += `<p class="small muted">⚠️ 정차·주차 금지 구역과 버스정류장·횡단보도 앞은 피하세요. 개방화장실은 건물 운영 시간에만 열려요.</p>`;
+  openSheet(`🚻 급해요! · 화장실 ${wc.length} · 세울 곳 ${pk.length}`, h);
+  $("#sheet").classList.remove("min");
+  $("#shBody").onclick = (e) => {
+    const b = e.target.closest("[data-i]"); if (!b) return;
+    const k = b.dataset.i; k[0] === "w" ? openDetail(wcCat, wc[+k.slice(1)]) : openDetail(pkCat, pk[+k.slice(1)]);
+  };
+}
+
+/* ---------- 시트 ---------- */
+function openSheet(title, html) { $("#shTitle").textContent = title; $("#shBody").innerHTML = html; $("#sheet").hidden = false; $("#shBody").scrollTop = 0; document.body.classList.add("sheet-open"); }
+function closeSheet() { $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); MapX.layer("urgent-wc").clear(); MapX.layer("urgent-pk").clear(); S.urgentList = null; }
+
+/* ---------- 설정 ---------- */
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; $("#installBtn").hidden = false; });
+function initSettings() {
+  const m = $("#settings");
+  $("#setBtn").onclick = () => { m.hidden = false; $("#keyInp").value = store.get("tm_kakao_key", "") || ""; keyState(); };
+  m.onclick = (e) => { if (e.target === m || e.target.closest("[data-close]")) m.hidden = true; };
+  $$("#gpsMode button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.gpsMode));
+  $("#gpsMode").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; S.gpsMode = b.dataset.v; store.set("tm_gps", S.gpsMode); $$("#gpsMode button").forEach((x) => x.classList.toggle("on", x === b)); startGPS(); toast("위치 갱신: " + b.textContent); };
+  $("#nightChk").checked = document.body.classList.contains("night");
+  $("#nightChk").onchange = (e) => { document.body.classList.toggle("night", e.target.checked); store.set("tm_night", e.target.checked); };
+  $("#wakeChk").checked = store.get("tm_wake", false);
+  $("#wakeChk").onchange = (e) => { store.set("tm_wake", e.target.checked); e.target.checked ? keepAwake() : S.wake?.release(); };
+  if (store.get("tm_wake", false)) keepAwake();
+  $("#keySave").onclick = () => { store.set("tm_kakao_key", $("#keyInp").value.trim()); toast("저장했어요. 앱을 다시 불러옵니다."); setTimeout(() => location.reload(), 900); };
+  $("#installBtn").onclick = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $("#installBtn").hidden = true; };
+}
+function keyState() {
+  $("#keyState").textContent = MapX.engine === "kakao" ? "✅ 카카오 지도 사용 중" : Kakao.key() ? "⚠️ 키는 있지만 불러오지 못했어요 (도메인 등록·카카오맵 사용 설정 확인)" : "키가 없어 OpenStreetMap으로 보여 드리는 중";
+}
+async function keepAwake() {
+  try { S.wake = await navigator.wakeLock?.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { if (store.get("tm_wake", false)) keepAwake(); if (S.gpsMode !== "live") locateOnce(); }
+});
+
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
