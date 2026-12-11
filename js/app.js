@@ -43,6 +43,10 @@ function buildUI() {
   $("#urgentBtn").onclick = urgent;
   $("#followBtn").onclick = () => { setFollow(!S.follow); if (S.follow && S.me) MapX.setView(S.me.lat, S.me.lon, 16); };
   $("#refreshBtn").onclick = () => { locateOnce(true); refreshActive(); };
+  $("#addBtn").onclick = startAdd;
+  $("#addCancel").onclick = endAdd;
+  $("#addTypes").onclick = (e) => { const b = e.target.closest("[data-t]"); if (!b) return; $$("#addTypes button").forEach((x) => x.classList.toggle("on", x === b)); };
+  $("#addSave").onclick = saveAdd;
   $("#searchHereBtn").onclick = () => { refreshActive(); toast("🔍 지금 보이는 지역에서 다시 찾았어요"); };
   $("#trafficBtn").onclick = () => {
     const on = !$("#trafficBtn").classList.contains("on");
@@ -112,7 +116,7 @@ async function showCat(c, openList) {
   const L = MapX.layer(c.id); L.clear();
   list.slice(0, c.id === "bridge" ? 99 : 80).forEach((p) => {
     if (c.id === "bridge") L.add({ lat: p.lat, lon: p.lon, label: "🌉 " + p.name, z: 2, onClick: () => openDetail(c, p) });
-    else L.add({ lat: p.lat, lon: p.lon, icon: c.icon, color: c.color, big: c.special, z: c.special ? 6 : 3, onClick: () => openDetail(c, p) });
+    else L.add({ lat: p.lat, lon: p.lon, icon: p.my ? "⭐" : c.icon, color: c.color, big: c.special || p.my, z: c.special || p.my ? 6 : 3, onClick: () => openDetail(c, p) });
   });
   if (openList) {
     if (c.special) { MapX.fit(list.map((p) => [p.lat, p.lon])); }
@@ -127,7 +131,7 @@ function itemHTML(c, p, i) {
     <span class="dist">${fmtDist(p.d)}<small>${S.me ? "내 위치에서" : "지도 중심"}</small></span></button>`;
 }
 function renderList(c, list) {
-  const note = c.id === "taxi" ? `<div class="note">서울·인천은 공공데이터 승차대, 그 밖의 지역은 ${Kakao.ready() ? "카카오맵" : "OpenStreetMap"} 검색 결과예요. 인천은 주소로 찾은 근사 위치입니다.</div>`
+  const note = c.id === "taxi" ? `<div class="note">서울·인천은 공공데이터 승차대, 그 밖의 지역은 ${Kakao.ready() ? "카카오맵·OpenStreetMap" : "OpenStreetMap"} 검색 결과예요. 아는 승차대가 안 보이면 오른쪽 <b>➕</b> 버튼으로 직접 등록하세요.</div>`
     : c.id === "bdpark" ? `<div class="note">🌙 <b>퇴근 후 택시 주차</b>: 모두 24시간 운영 · 1일권 대부분 6,000원 · 월정기권 60,000원(가능한 곳). 실시간 빈자리는 각 주차장에서 <b>카카오맵/T맵</b> 버튼으로 확인하세요.</div>`
     : c.id === "wc" ? `<div class="note">공중·개방화장실 외에 <b>지하철역·주유소·LPG충전소</b> 화장실도 쓸 수 있어요. 🚻 급해요 버튼은 이것까지 한꺼번에 찾아줘요.</div>` : "";
   openSheet(`${c.icon} ${c.name} · ${list.length}곳`, note + (list.length ? list.slice(0, 60).map((p, i) => itemHTML(c, p, i)).join("") : `<div class="empty">이 지역에는 찾은 곳이 없어요.<br>지도를 옮기고 🔍 버튼을 눌러 보세요.</div>`));
@@ -143,11 +147,13 @@ function openDetail(c, p) {
     ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtDist(d)} · ${fmtDrive(d)}</p>` : ""}</div>
     <div class="navs"><a class="nav kakao" href="${n.kakao}"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
   if (c.id === "bdpark") body += parkHTML(p.raw);
-  body += `<div class="row">${p.tel ? `<a class="btn ghost" href="tel:${esc(p.tel)}">📞 ${esc(p.tel)}</a>` : ""}
+  if (p.my) body += `<div class="note">⭐ 기사님이 직접 등록한 장소예요. ${esc(p.addr || "")}</div>`;
+  body += `<div class="row">${p.my ? `<button class="btn ghost" id="delMy">🗑️ 내 장소 삭제</button>` : ""}${p.tel ? `<a class="btn ghost" href="tel:${esc(p.tel)}">📞 ${esc(p.tel)}</a>` : ""}
     ${p.url ? `<a class="btn ghost" href="${esc(p.url)}" target="_blank" rel="noopener">ℹ️ 카카오맵 상세·후기</a>` : `<a class="btn ghost" href="${n.kakaoWeb}" target="_blank" rel="noopener">🗺️ 카카오맵에서 보기</a>`}
     <button class="btn ghost" id="backList">← 목록</button></div>`;
   openSheet(`${c.icon} ${c.name}`, body);
   $("#sheet").classList.remove("min");
+  if (p.my) $("#delMy").onclick = () => { My.del(p.id); toast("삭제했어요"); closeSheet(); refreshActive(); };
   $("#backList").onclick = () => (S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
   if (c.id === "bdpark") bindCalc(p.raw);
 }
@@ -213,6 +219,9 @@ async function urgent() {
     wc = [...a.map((p) => ({ ...p, name: p.name || "공중화장실", sub: "🚻 공중화장실" })), ...b.map((p) => ({ ...p, name: p.name || "주유소", sub: "⛽ 주유소" }))];
     pk = c2.map((p) => ({ ...p, name: p.name || "주차장", sub: "🅿️ 주차장" }));
   }
+  const myOf = (t) => My.of(t).filter((p) => distanceM(ref.lat, ref.lon, p.lat, p.lon) < 3000);
+  wc.push(...myOf("wc"));
+  pk.push(...myOf("taxi"), ...myOf("park"));
   const stands = TAXI_STANDS.filter((s) => distanceM(ref.lat, ref.lon, s.la, s.lo) < 1200).map((s, i) => ({ id: "ts" + i, name: s.n, lat: s.la, lon: s.lo, addr: s.a, sub: "🚕 택시승차대" }));
   const bd = BUNDANG_PARKING.filter((s) => distanceM(ref.lat, ref.lon, s.la, s.lo) < 2000).map((s, i) => ({ id: "bd" + i, name: s.n, lat: s.la, lon: s.lo, addr: s.a, sub: "🅿️ 공영 · " + s.cap + "면" }));
   pk.push(...stands, ...bd);
@@ -243,6 +252,26 @@ function renderUrgent({ wc, pk, wcCat, pkCat }) {
     const b = e.target.closest("[data-i]"); if (!b) return;
     const k = b.dataset.i; k[0] === "w" ? openDetail(wcCat, wc[+k.slice(1)]) : openDetail(pkCat, pk[+k.slice(1)]);
   };
+}
+
+/* ---------- ➕ 내 장소 등록 (지도 가운데 + 위치에 저장) ---------- */
+function startAdd() {
+  closeSheet(); setFollow(false);
+  if (S.me) MapX.setView(S.me.lat, S.me.lon, 17);
+  document.body.classList.add("adding");
+  $("#addName").value = "";
+  toast("지도를 움직여 + 표시를 승차대(장소) 위에 맞추세요", 3500);
+}
+function endAdd() { document.body.classList.remove("adding"); }
+function saveAdd() {
+  const type = $("#addTypes .on")?.dataset.t || "taxi";
+  const c = MapX.getCenter();
+  const name = $("#addName").value.trim() || MY_TYPES[type].split(" ").slice(1).join(" ") + " (내가 등록)";
+  My.add({ type, name, lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), memo: $("#addMemo").value.trim() });
+  endAdd();
+  toast(`⭐ "${name}" 저장! ${MY_TYPES[type]} 버튼과 🚻 급해요에 나와요`, 3500);
+  if (!S.active.includes(type) && catById(type)) { S.active.push(type); store.set("tm_active", S.active); $(`[data-c=${type}]`)?.classList.add("on"); }
+  showCat(catById(type), false);
 }
 
 /* ---------- 시트 ---------- */

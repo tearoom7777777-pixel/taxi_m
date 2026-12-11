@@ -168,3 +168,19 @@ a { color: var(--taxi); }
 body.sheet-open .urgent { display: none; }
 body.sheet-open .bottom { background: var(--bg); padding-top: 8px; }
 body.sheet-open .fabs { display: none; }
+
+/* ---------- 내 장소 등록 ---------- */
+.fab.add { background: var(--taxi); color: #111; }
+.cross, .addbox { display: none; }
+body.adding .cross { display: block; position: fixed; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; z-index: 30; pointer-events: none; }
+body.adding .cross::before, body.adding .cross::after { content: ""; position: absolute; background: var(--taxi); box-shadow: 0 0 0 2px #111; border-radius: 2px; }
+body.adding .cross::before { left: 20px; top: 0; width: 4px; height: 44px; }
+body.adding .cross::after { top: 20px; left: 0; height: 4px; width: 44px; }
+body.adding .addbox { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; background: var(--panel); border-radius: 24px 24px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 30px rgba(0,0,0,.5); }
+body.adding .bottom, body.adding .fabs, body.adding .sheet { display: none; }
+.addbox h3 { margin: 0 0 2px; }
+.addbox p { margin: 0 0 10px; }
+.types { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.types button { padding: 8px 11px; border-radius: 12px; background: var(--panel2); font-weight: 800; font-size: .88rem; }
+.types button.on { background: var(--taxi); color: #111; }
+.addbox input { width: 100%; padding: 12px; margin-bottom: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; user-select: text; }

@@ -2,11 +2,11 @@
 // 앱에 들어 있는 자료: 서울·인천 택시승차대, 한강 다리, 분당구 공영주차장
 
 const CATS = [
-  { id: "taxi", icon: "🚕", name: "승차대", color: "#f5b700", local: () => TAXI_STANDS, kakao: [{ kw: "택시승강장" }, { kw: "택시승차장" }], osm: 'nwr["amenity"="taxi"]' },
-  { id: "food", icon: "🍚", name: "기사식당", color: "#fb923c", kakao: [{ kw: "기사식당" }], osm: 'nwr["amenity"="restaurant"]["name"~"기사"]' },
+  { id: "taxi", icon: "🚕", name: "승차대", color: "#f5b700", local: () => TAXI_STANDS, kakao: [{ kw: "택시승강장" }, { kw: "택시승차장" }, { kw: "택시정류장" }, { kw: "택시타는곳" }], osm: 'nwr["amenity"="taxi"]', alsoOsm: true, widen: true, filter: (p) => /택시/.test(p.name + p.sub) && !/(회사|운수|콜|대리|기사식당|정비|카센터|협동조합|공업사)/.test(p.name) },
+  { id: "food", icon: "🍚", name: "기사식당", color: "#fb923c", widen: true, kakao: [{ kw: "기사식당" }], osm: 'nwr["amenity"="restaurant"]["name"~"기사"]' },
   { id: "park", icon: "🅿️", name: "주차장", color: "#3b82f6", kakao: [{ cat: "PK6" }], osm: 'nwr["amenity"="parking"]["access"!~"private|no|customers"]' },
-  { id: "wc", icon: "🚻", name: "화장실", color: "#ef4444", kakao: [{ kw: "공중화장실" }, { kw: "개방화장실" }], osm: 'nwr["amenity"="toilets"]' },
-  { id: "lpg", icon: "⛽", name: "LPG충전", color: "#10b981", kakao: [{ kw: "LPG충전소" }], osm: 'nwr["amenity"="fuel"]["fuel:lpg"="yes"]' },
+  { id: "wc", icon: "🚻", name: "화장실", color: "#ef4444", widen: true, kakao: [{ kw: "공중화장실" }, { kw: "개방화장실" }], osm: 'nwr["amenity"="toilets"]' },
+  { id: "lpg", icon: "⛽", name: "LPG충전", color: "#10b981", widen: true, kakao: [{ kw: "LPG충전소" }], osm: 'nwr["amenity"="fuel"]["fuel:lpg"="yes"]' },
   { id: "bridge", icon: "🌉", name: "한강 다리", color: "#eab308", local: () => BRIDGES },
   { id: "hotel", icon: "🏨", name: "호텔", color: "#a855f7", kakao: [{ kw: "호텔", cat: "AD5" }], osm: 'nwr["tourism"="hotel"]' },
   { id: "univ", icon: "🎓", name: "대학교", color: "#0ea5e9", kakao: [{ kw: "대학교", cat: "SC4" }], osm: 'nwr["amenity"="university"]', filter: (p) => /대학교|대학$/.test(p.name) && !/(학과|학부|기숙사|주차|정문|후문|도서관|연구)/.test(p.name) },
@@ -95,6 +95,15 @@ async function osmSearch(sel, area) {
 }
 
 /* ---------- 통합 ---------- */
+/* ---------- 내 장소 (기사님이 직접 등록) ---------- */
+const MY_TYPES = { taxi: "🚕 승차대", park: "🅿️ 세울 곳", wc: "🚻 화장실", food: "🍚 식당", lpg: "⛽ 충전소" };
+const My = {
+  all: () => store.get("tm_my", []),
+  add(p) { const a = My.all(); a.push({ ...p, id: "my" + Date.now() }); store.set("tm_my", a); },
+  del(id) { store.set("tm_my", My.all().filter((x) => x.id !== id)); },
+  of: (type) => My.all().filter((x) => x.type === type).map((x) => ({ id: x.id, name: x.name, lat: x.lat, lon: x.lon, addr: x.memo || "", sub: "⭐ 내 장소 · " + MY_TYPES[x.type], my: true }))
+};
+
 async function findPlaces(cat, area) {
   let list = [];
   if (cat.local) {
@@ -104,14 +113,25 @@ async function findPlaces(cat, area) {
       list = list.filter((p) => p.lat > r.s - pad && p.lat < r.n + pad && p.lon > r.w - pad && p.lon < r.e + pad);
     }
   }
+  const addUniq = (arr) => list.push(...arr.filter((p) => !list.some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 40)));
   if (cat.kakao && Kakao.ready()) {
-    const k = await Kakao.search(cat.kakao, area).catch(() => []);
-    list.push(...k.filter((p) => !list.some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 40)));
+    let k = await Kakao.search(cat.kakao, area).catch(() => []);
+    if (cat.filter) k = k.filter(cat.filter);
+    // 화면 안에 결과가 적으면 주변 3km까지 넓혀서 다시 찾기
+    if (cat.widen && area.rect && list.length + k.length < 5) {
+      const c = { lat: (area.rect.s + area.rect.n) / 2, lon: (area.rect.w + area.rect.e) / 2 };
+      let k2 = await Kakao.search(cat.kakao, { ...c, radius: 3000, pages: 2 }).catch(() => []);
+      if (cat.filter) k2 = k2.filter(cat.filter);
+      k.push(...k2.filter((p) => !k.some((q) => q.id === p.id)));
+    }
+    addUniq(k);
+    if (cat.alsoOsm) addUniq(await osmSearch(cat.osm, area).then((o) => o.map((p) => ({ ...p, name: p.name || "택시승강장", sub: "OpenStreetMap" }))).catch(() => []));
   } else if (cat.osm && !cat.special) {
     const o = await osmSearch(cat.osm, area).catch(() => null);
     if (o) list.push(...o.map((p) => ({ ...p, name: p.name || cat.name })));
     else if (!list.length) throw new Error("osm");
   }
-  if (cat.filter) list = list.filter((p) => cat.local && p.raw ? true : cat.filter(p));
+  if (cat.filter && !(cat.kakao && Kakao.ready())) list = list.filter((p) => p.raw || /OpenStreetMap/.test(p.sub) || cat.filter(p));
+  if (MY_TYPES[cat.id]) list.unshift(...My.of(cat.id));
   return list;
 }

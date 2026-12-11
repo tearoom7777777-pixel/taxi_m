@@ -35,7 +35,21 @@
   <button class="fab" id="followBtn" aria-label="내 위치 따라가기">◎</button>
   <button class="fab" id="refreshBtn" aria-label="새로고침">⟳</button>
   <button class="fab" id="searchHereBtn" aria-label="이 지역 다시 찾기">🔍</button>
+  <button class="fab add" id="addBtn" aria-label="내 장소 등록">➕</button>
 </div>
+
+<!-- 내 장소 등록 -->
+<div class="cross" aria-hidden="true"></div>
+<section class="addbox" id="addBox">
+  <h3>⭐ 이 위치를 내 장소로 저장</h3>
+  <p class="small muted">지도를 움직여 가운데 <b style="color:var(--taxi)">+</b> 를 정확한 위치에 맞춘 뒤 저장하세요.</p>
+  <div class="types" id="addTypes">
+    <button data-t="taxi" class="on">🚕 승차대</button><button data-t="park">🅿️ 세울 곳</button><button data-t="wc">🚻 화장실</button><button data-t="food">🍚 식당</button><button data-t="lpg">⛽ 충전</button>
+  </div>
+  <input id="addName" placeholder="이름 (예: 정자역 택시승강장)" autocomplete="off">
+  <input id="addMemo" placeholder="메모 (예: 2번출구 앞, 역 화장실 가까움)" autocomplete="off">
+  <div class="row"><button class="btn ghost" id="addCancel">취소</button><button class="btn" id="addSave" style="flex:1">⭐ 저장</button></div>
+</section>
 
 <!-- 아래쪽 -->
 <footer class="bottom">
