@@ -141,11 +141,12 @@ function renderList(c, list) {
 /* ---------- 상세 ---------- */
 function openDetail(c, p) {
   MapX.setView(p.lat, p.lon, 17); setFollow(false);
-  const n = navLinks({ name: p.name, lat: p.lat, lon: p.lon });
+  const n = navLinks(p);
   const d = S.me ? distanceM(S.me.lat, S.me.lon, p.lat, p.lon) : null;
   let body = `<div class="detail"><h3>${c.icon} ${esc(p.name)}</h3><p>${esc(p.sub || "")}</p><p>${esc(p.addr || "")}</p>
     ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtDist(d)} · ${fmtDrive(d)}</p>` : ""}</div>
-    <div class="navs"><a class="nav kakao" href="${n.kakao}"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
+    ${p.note ? `<div class="note">${p.note}</div>` : ""}
+    <div class="navs"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
   const isBd = p.raw && p.raw.cap != null;
   if (isBd) body += parkHTML(p.raw);
   if (p.my) body += `<div class="note">⭐ 기사님이 직접 등록한 장소예요. ${esc(p.addr || "")}</div>`;
@@ -202,15 +203,18 @@ async function urgent() {
   let wc = [], pk = [];
   if (Kakao.ready()) {
     const tag = (arr, t) => arr.map((p) => ({ ...p, sub: t + (p.sub ? " · " + p.sub : "") }));
-    const [a, b, c2, d, e] = await Promise.all([
+    const [a, b, c2, d, e, pub, tx] = await Promise.all([
       Kakao.search([{ kw: "공중화장실" }, { kw: "개방화장실" }], area(1500)),
       Kakao.search([{ cat: "SW8" }], area(1500)),
       Kakao.search([{ cat: "OL7" }], area(1500)),
       Kakao.search([{ kw: "LPG충전소" }], area(2500)),
-      Kakao.search([{ cat: "PK6" }], area(1000))
+      Kakao.search([{ cat: "PK6" }], area(1000)),
+      Kakao.search([{ kw: "공영주차장" }], area(1500)),
+      Kakao.search([{ kw: "택시승강장" }, { kw: "택시승차장" }, { kw: "택시정류장" }], area(1500))
     ].map((p) => p.catch(() => [])));
     wc = [...tag(a, "🚻 공중·개방"), ...tag(b.filter((p) => !/출구/.test(p.name)), "🚇 역 화장실"), ...tag(c2, "⛽ 주유소"), ...tag(d, "⛽ LPG충전소")];
-    pk = tag(e, "🅿️ 주차장");
+    pk = [...tag(pub, "🅿️ 공영주차장"), ...tag(e.filter((p) => !pub.some((q) => q.id === p.id)), "🅿️ 주차장"),
+      ...tag(tx.filter((p) => /택시/.test(p.name) && !/(회사|운수|콜|대리|정비)/.test(p.name)), "🚕 택시승차대")];
   } else {
     const [a, b, c2] = await Promise.all([
       osmSearch('nwr["amenity"="toilets"]', area(1500)).catch(() => []),
@@ -224,25 +228,72 @@ async function urgent() {
   wc.push(...myOf("wc"));
   pk.push(...myOf("taxi"), ...myOf("park"));
   const stands = TAXI_STANDS.filter((s) => distanceM(ref.lat, ref.lon, s.la, s.lo) < 1200).map((s, i) => ({ id: "ts" + i, name: s.n, lat: s.la, lon: s.lo, addr: s.a, sub: "🚕 택시승차대" }));
-  const bd = BUNDANG_PARKING.filter((s) => distanceM(ref.lat, ref.lon, s.la, s.lo) < 2000).map((s, i) => ({ id: "bd" + i, name: s.n, lat: s.la, lon: s.lo, addr: s.a, sub: "🅿️ 공영 · " + s.cap + "면" }));
+  const bd = BUNDANG_PARKING.filter((s) => distanceM(ref.lat, ref.lon, s.la, s.lo) < 2000).map((s, i) => ({ id: "bd" + i, name: s.n, lat: s.la, lon: s.lo, addr: s.a, raw: s, sub: "🅿️ 공영 · " + s.cap + "면" }));
   pk.push(...stands, ...bd);
   [wc, pk].forEach((arr) => arr.forEach((p) => (p.d = distanceM(ref.lat, ref.lon, p.lat, p.lon))));
-  const dedupe = (arr) => arr.sort((a, b) => a.d - b.d).filter((p, i, A) => !A.slice(0, i).some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 25));
-  wc = dedupe(wc).slice(0, 10); pk = dedupe(pk).slice(0, 8);
+  pk.forEach((p) => { p.kind = parkKind(p); const o = p.sub || ""; p.sub = PARK_BADGE[p.kind] + (o.includes("·") ? " ·" + o.split("·").slice(1).join("·") : ""); });
+  const dedupe = (arr, cost) => arr.sort((a, b) => cost(a) - cost(b)).filter((p, i, A) => !A.slice(0, i).some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 25));
+  wc = dedupe(wc, (p) => p.d);
+  pk = dedupe(pk, (p) => p.d + PARK_PEN[p.kind]);          // 승차대·공영을 민영보다 먼저
+  const pairs = makePairs(wc, pk);
+  wc = wc.slice(0, 10); pk = pk.slice(0, 8);
   const Lw = MapX.layer("urgent-wc"), Lp = MapX.layer("urgent-pk"); Lw.clear(); Lp.clear();
   wc.forEach((p) => Lw.add({ lat: p.lat, lon: p.lon, icon: "🚻", color: "#ef4444", big: true, z: 8, onClick: () => openDetail(wcCat, p) }));
   pk.forEach((p) => Lp.add({ lat: p.lat, lon: p.lon, icon: "🅿️", color: "#3b82f6", z: 7, onClick: () => openDetail(pkCat, p) }));
   if (wc[0]) MapX.fit([[ref.lat, ref.lon], ...wc.slice(0, 3).map((p) => [p.lat, p.lon]), ...pk.slice(0, 2).map((p) => [p.lat, p.lon])]);
-  S.urgentList = { wc, pk, wcCat, pkCat };
+  S.urgentList = { wc, pk, wcCat, pkCat, pairs };
   renderUrgent(S.urgentList);
 }
-function renderUrgent({ wc, pk, wcCat, pkCat }) {
+/* ---------- 세우고 → 다녀오기 (주차 + 화장실 짝 추천) ---------- */
+const PARK_PEN = { stand: -80, public: 0, my: -50, gas: 60, private: 250 };   // 거리(m)에 더하는 불리함
+const PARK_BADGE = { stand: "🚕 승차대", public: "🅿️ 공영", my: "⭐ 내 장소", gas: "⛽ 주유소 안", private: "🅿️ 민영" };
+function parkKind(p) {
+  if (p.my) return /승차대/.test(p.sub) ? "stand" : "my";
+  if (/택시승차대/.test(p.sub || "") || (/택시/.test(p.name) && /(승강장|승차장|정류장|승차대|타는곳)/.test(p.name))) return "stand";
+  if ((p.raw && p.raw.cap != null) || /공영/.test(p.name + (p.sub || "") + (p.cat || ""))) return "public";
+  return "private";
+}
+function makePairs(wc, pk) {
+  const walkMin = (m) => Math.max(1, Math.round((m * 1.3) / 70));
+  const out = [];
+  for (const t of wc.slice(0, 20)) {
+    if (/⛽/.test(t.sub || "")) {                   // 주유소·충전소: 차 세운 채 바로 이용
+      out.push({ park: { ...t, kind: "gas" }, toilet: t, walk: 0, cost: t.d + PARK_PEN.gas });
+      continue;
+    }
+    let best = null;
+    for (const p of pk) {
+      const w = distanceM(p.lat, p.lon, t.lat, t.lon);
+      if (w > 300) continue;
+      const cost = p.d + w * 3 + PARK_PEN[p.kind];
+      if (!best || cost < best.cost) best = { park: p, toilet: t, walk: w, cost };
+    }
+    if (best) out.push(best);
+  }
+  out.sort((a, b) => a.cost - b.cost);
+  const seen = new Set();
+  return out.filter((x) => { const k = x.park.id + "|" + x.toilet.id; if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, 3).map((x) => ({ ...x, walkMin: walkMin(x.walk) }));
+}
+function pairHTML(x, i) {
+  const pk = x.park, t = x.toilet;
+  const how = pk.kind === "gas" ? `차 세운 채 바로 이용` : `🚶 걸어서 약 ${x.walkMin}분 (${fmtDist(x.walk)})`;
+  return `<button class="pair" data-i="r${i}"><span class="pn">${i + 1}</span>
+    <span class="pbody"><b>${PARK_BADGE[pk.kind]} · ${esc(pk.name)}</b>
+    <small>세우고 → 🚻 ${esc(t.name)} · ${how}</small></span>
+    <span class="dist">${fmtDist(pk.d)}<small>세울 곳까지</small></span></button>`;
+}
+
+function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [] }) {
   const top = wc[0];
   let h = "";
+  if (pairs.length) {
+    h += `<div class="sec">⭐ 추천: 세우고 → 다녀오기 <span class="muted small">(승차대·공영 우선)</span></div>` + pairs.map(pairHTML).join("");
+  }
   if (top) {
-    const n = navLinks({ name: top.name, lat: top.lat, lon: top.lon });
-    h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 곳: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtDist(top.d)}</b> · ${fmtDrive(top.d)}
-      <div class="navs" style="margin-bottom:0"><a class="nav kakao" href="${n.kakao}"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div></div>`;
+    const n = navLinks(top);
+    h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 화장실: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtDist(top.d)}</b> · ${fmtDrive(top.d)}
+      <div class="navs" style="margin-bottom:0"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div></div>`;
   }
   h += `<div class="sec">🚻 화장실 (가까운 순)</div>` + (wc.length ? wc.map((p, i) => itemHTML(wcCat, p, "w" + i)).join("") : `<div class="empty">1.5km 안에서 찾지 못했어요. 지하철역·주유소·편의점 큰 건물 화장실을 이용해 보세요.</div>`);
   h += `<div class="sec">🅿️ 택시 잠깐 세울 곳</div>` + (pk.length ? pk.map((p, i) => itemHTML(pkCat, p, "p" + i)).join("") : `<div class="empty">가까운 주차장을 찾지 못했어요.</div>`);
@@ -251,7 +302,15 @@ function renderUrgent({ wc, pk, wcCat, pkCat }) {
   $("#sheet").classList.remove("min");
   $("#shBody").onclick = (e) => {
     const b = e.target.closest("[data-i]"); if (!b) return;
-    const k = b.dataset.i; k[0] === "w" ? openDetail(wcCat, wc[+k.slice(1)]) : openDetail(pkCat, pk[+k.slice(1)]);
+    const k = b.dataset.i;
+    if (k[0] === "r") {                               // 짝 추천: 세울 곳으로 길안내
+      const x = pairs[+k.slice(1)];
+      const note = x.park.kind === "gas" ? `⛽ 여기서 차를 세운 채 화장실을 이용할 수 있어요 (주유·충전소 화장실).`
+        : `🅿️ 여기 세우고 → 🚶 약 ${x.walkMin}분 걸어서 <b>🚻 ${esc(x.toilet.name)}</b>`;
+      openDetail({ ...pkCat, name: "세우고 → 다녀오기" }, { ...x.park, note });
+      return;
+    }
+    k[0] === "w" ? openDetail(wcCat, wc[+k.slice(1)]) : openDetail(pkCat, pk[+k.slice(1)]);
   };
 }
 

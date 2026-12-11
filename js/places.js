@@ -62,7 +62,7 @@ const Kakao = (() => {
     }
     const seen = new Set();
     return all.filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => ({
-      id: "k" + x.id, name: x.place_name, lat: +x.y, lon: +x.x, addr: x.road_address_name || x.address_name,
+      id: "k" + x.id, kid: x.id, cat: x.category_name || "", name: x.place_name, lat: +x.y, lon: +x.x, addr: x.road_address_name || x.address_name,
       tel: x.phone, url: x.place_url, sub: (x.category_name || "").split(">").slice(-1)[0].trim()
     }));
   }

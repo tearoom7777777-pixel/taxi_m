@@ -24,11 +24,14 @@ function toast(msg, ms = 2600) {
 }
 
 // 내비 앱 연결 (카카오맵 · T맵 · 네이버지도)
+// 카카오맵은 좌표만 주면 "가장 가까운 차도"로 목적지를 옮겨 엉뚱한 주소가 나올 수 있어
+// 카카오에 등록된 장소는 장소 번호(ID)로, 그 밖에는 이름+좌표로 길안내를 요청합니다.
 function navLinks(p) {
   const n = encodeURIComponent(p.name), la = p.lat, lo = p.lon;
   const m = isMobile();
+  const kakaoTo = p.kid ? `https://map.kakao.com/link/to/${p.kid}` : `https://map.kakao.com/link/to/${n},${la},${lo}`;
   return {
-    kakao: m ? `kakaomap://route?ep=${la},${lo}&by=CAR` : `https://map.kakao.com/link/to/${n},${la},${lo}`,
+    kakao: kakaoTo,
     kakaoWeb: `https://map.kakao.com/link/to/${n},${la},${lo}`,
     tmap: `tmap://route?goalname=${n}&goalx=${lo}&goaly=${la}`,
     naver: m ? `nmap://route/car?dlat=${la}&dlng=${lo}&dname=${n}&appname=taxi.mate` : `https://map.naver.com/p/search/${n}`
