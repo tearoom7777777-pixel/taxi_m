@@ -4,7 +4,7 @@
 const CATS = [
   { id: "taxi", icon: "🚕", name: "승차대", color: "#f5b700", local: () => TAXI_STANDS, kakao: [{ kw: "택시승강장" }, { kw: "택시승차장" }, { kw: "택시정류장" }, { kw: "택시타는곳" }], osm: 'nwr["amenity"="taxi"]', alsoOsm: true, widen: true, filter: (p) => /택시/.test(p.name + p.sub) && !/(회사|운수|콜|대리|기사식당|정비|카센터|협동조합|공업사)/.test(p.name) },
   { id: "food", icon: "🍚", name: "기사식당", color: "#fb923c", widen: true, kakao: [{ kw: "기사식당" }], osm: 'nwr["amenity"="restaurant"]["name"~"기사"]' },
-  { id: "park", icon: "🅿️", name: "주차장", color: "#3b82f6", kakao: [{ cat: "PK6" }], osm: 'nwr["amenity"="parking"]["access"!~"private|no|customers"]' },
+  { id: "park", icon: "🅿️", name: "주차장", color: "#3b82f6", widen: true, local: () => BUNDANG_PARKING, kakao: [{ cat: "PK6" }], osm: 'nwr["amenity"="parking"]["access"!~"private|no|customers"]' },
   { id: "wc", icon: "🚻", name: "화장실", color: "#ef4444", widen: true, kakao: [{ kw: "공중화장실" }, { kw: "개방화장실" }], osm: 'nwr["amenity"="toilets"]' },
   { id: "lpg", icon: "⛽", name: "LPG충전", color: "#10b981", widen: true, kakao: [{ kw: "LPG충전소" }], osm: 'nwr["amenity"="fuel"]["fuel:lpg"="yes"]' },
   { id: "bridge", icon: "🌉", name: "한강 다리", color: "#eab308", local: () => BRIDGES },
@@ -70,7 +70,7 @@ const Kakao = (() => {
 })();
 
 /* ---------- OpenStreetMap (키가 없을 때) ---------- */
-const OSM_EP = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+const OSM_EP = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.osm.jp/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 async function overpass(q) {
   let err;
   for (const u of OSM_EP) {
@@ -79,12 +79,38 @@ async function overpass(q) {
       const r = await fetch(u, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal });
       if (!r.ok) throw new Error(r.status);
       const j = await r.json();
-      if (j.elements) return j.elements;
+      // 서버가 바쁠 때는 "remark"와 함께 빈 결과를 주므로 다른 서버로 넘어감
+      if (j.elements && !(j.remark && !j.elements.length)) return j.elements;
+      throw new Error(j.remark || "empty");
     } catch (e) { err = e; } finally { clearTimeout(t); }
   }
   throw err || new Error("overpass");
 }
+const OsmCache = {
+  key: (sel) => "tm_osm_" + sel.replace(/[^\w가-힣]/g, "").slice(0, 60),
+  get: (sel) => store.get(OsmCache.key(sel), []),
+  put(sel, list) {
+    const old = OsmCache.get(sel), ids = new Set(list.map((p) => p.id));
+    store.set(OsmCache.key(sel), [...list, ...old.filter((p) => !ids.has(p.id))].slice(0, 1500));
+  },
+  near(sel, area) {
+    const all = OsmCache.get(sel);
+    if (area.rect) { const r = area.rect; return all.filter((p) => p.lat > r.s && p.lat < r.n && p.lon > r.w && p.lon < r.e); }
+    return all.filter((p) => distanceM(area.lat, area.lon, p.lat, p.lon) < (area.radius || 2000));
+  }
+};
 async function osmSearch(sel, area) {
+  try {
+    const res = await osmFetch(sel, area);
+    OsmCache.put(sel, res);
+    return res;
+  } catch (e) {
+    const c = OsmCache.near(sel, area);
+    if (c.length) { c.cached = true; return c; }
+    throw e;
+  }
+}
+async function osmFetch(sel, area) {
   const where = area.rect ? `(${area.rect.s},${area.rect.w},${area.rect.n},${area.rect.e})` : `(around:${area.radius || 2000},${area.lat},${area.lon})`;
   const els = await overpass(`[out:json][timeout:20];${sel}${where};out center tags 80;`);
   return els.map((e) => ({
@@ -107,7 +133,8 @@ const My = {
 async function findPlaces(cat, area) {
   let list = [];
   if (cat.local) {
-    list = cat.local().map((x, i) => ({ id: cat.id + i, name: x.n, lat: x.la, lon: x.lo, addr: x.a || "", sub: x.g || "", raw: x }));
+    list = cat.local().map((x, i) => ({ id: cat.id + i, name: x.n, lat: x.la, lon: x.lo, addr: x.a || "", raw: x,
+      sub: x.g || (x.cap != null ? `분당 공영 · ${x.cap}면 · 1일 ${won(x.day)}` : "") }));
     if (area.rect) {
       const r = area.rect, pad = 0.02;
       list = list.filter((p) => p.lat > r.s - pad && p.lat < r.n + pad && p.lon > r.w - pad && p.lon < r.e + pad);
@@ -127,8 +154,13 @@ async function findPlaces(cat, area) {
     addUniq(k);
     if (cat.alsoOsm) addUniq(await osmSearch(cat.osm, area).then((o) => o.map((p) => ({ ...p, name: p.name || "택시승강장", sub: "OpenStreetMap" }))).catch(() => []));
   } else if (cat.osm && !cat.special) {
-    const o = await osmSearch(cat.osm, area).catch(() => null);
-    if (o) list.push(...o.map((p) => ({ ...p, name: p.name || cat.name })));
+    let o = await osmSearch(cat.osm, area).catch(() => null);
+    if (o && cat.widen && area.rect && list.length + o.length < 3) {
+      const c = { lat: (area.rect.s + area.rect.n) / 2, lon: (area.rect.w + area.rect.e) / 2 };
+      const o2 = await osmSearch(cat.osm, { ...c, radius: 1500 }).catch(() => []);
+      o = [...o, ...o2.filter((p) => !o.some((q) => q.id === p.id))];
+    }
+    if (o) { if (o.cached) toast("📶 지도 서버가 바빠서 저장해 둔 결과를 보여드려요"); addUniq(o.map((p) => ({ ...p, name: p.name || cat.name }))); }
     else if (!list.length) throw new Error("osm");
   }
   if (cat.filter && !(cat.kakao && Kakao.ready())) list = list.filter((p) => p.raw || /OpenStreetMap/.test(p.sub) || cat.filter(p));

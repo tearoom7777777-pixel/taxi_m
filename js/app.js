@@ -116,7 +116,7 @@ async function showCat(c, openList) {
   const L = MapX.layer(c.id); L.clear();
   list.slice(0, c.id === "bridge" ? 99 : 80).forEach((p) => {
     if (c.id === "bridge") L.add({ lat: p.lat, lon: p.lon, label: "🌉 " + p.name, z: 2, onClick: () => openDetail(c, p) });
-    else L.add({ lat: p.lat, lon: p.lon, icon: p.my ? "⭐" : c.icon, color: c.color, big: c.special || p.my, z: c.special || p.my ? 6 : 3, onClick: () => openDetail(c, p) });
+    else L.add({ lat: p.lat, lon: p.lon, icon: p.my ? "⭐" : c.icon, color: p.raw && p.raw.cap != null ? "#ffc629" : c.color, big: c.special || p.my || (p.raw && p.raw.cap != null), z: c.special || p.my ? 6 : 3, onClick: () => openDetail(c, p) });
   });
   if (openList) {
     if (c.special) { MapX.fit(list.map((p) => [p.lat, p.lon])); }
@@ -125,7 +125,7 @@ async function showCat(c, openList) {
 }
 
 function itemHTML(c, p, i) {
-  const extra = c.id === "bdpark" ? ` · ${p.raw.cap}면 · 1일 ${won(p.raw.day)}` : "";
+  const extra = "";
   return `<button class="item" data-i="${i}" style="--c:${c.color}"><span class="ic">${c.icon}</span>
     <span style="min-width:0"><b>${esc(p.name)}</b><small>${esc(p.sub || "")}${p.sub && p.addr ? " · " : ""}${esc(p.addr || "")}${extra}</small></span>
     <span class="dist">${fmtDist(p.d)}<small>${S.me ? "내 위치에서" : "지도 중심"}</small></span></button>`;
@@ -146,7 +146,8 @@ function openDetail(c, p) {
   let body = `<div class="detail"><h3>${c.icon} ${esc(p.name)}</h3><p>${esc(p.sub || "")}</p><p>${esc(p.addr || "")}</p>
     ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtDist(d)} · ${fmtDrive(d)}</p>` : ""}</div>
     <div class="navs"><a class="nav kakao" href="${n.kakao}"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
-  if (c.id === "bdpark") body += parkHTML(p.raw);
+  const isBd = p.raw && p.raw.cap != null;
+  if (isBd) body += parkHTML(p.raw);
   if (p.my) body += `<div class="note">⭐ 기사님이 직접 등록한 장소예요. ${esc(p.addr || "")}</div>`;
   body += `<div class="row">${p.my ? `<button class="btn ghost" id="delMy">🗑️ 내 장소 삭제</button>` : ""}${p.tel ? `<a class="btn ghost" href="tel:${esc(p.tel)}">📞 ${esc(p.tel)}</a>` : ""}
     ${p.url ? `<a class="btn ghost" href="${esc(p.url)}" target="_blank" rel="noopener">ℹ️ 카카오맵 상세·후기</a>` : `<a class="btn ghost" href="${n.kakaoWeb}" target="_blank" rel="noopener">🗺️ 카카오맵에서 보기</a>`}
@@ -155,7 +156,7 @@ function openDetail(c, p) {
   $("#sheet").classList.remove("min");
   if (p.my) $("#delMy").onclick = () => { My.del(p.id); toast("삭제했어요"); closeSheet(); refreshActive(); };
   $("#backList").onclick = () => (S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
-  if (c.id === "bdpark") bindCalc(p.raw);
+  if (isBd) bindCalc(p.raw);
 }
 
 // 분당 공영주차장 요금
