@@ -128,7 +128,7 @@ function itemHTML(c, p, i) {
   const extra = "";
   return `<button class="item" data-i="${i}" style="--c:${c.color}"><span class="ic">${c.icon}</span>
     <span style="min-width:0"><b>${esc(p.name)}</b><small>${esc(p.sub || "")}${p.sub && p.addr ? " · " : ""}${esc(p.addr || "")}${extra}</small></span>
-    <span class="dist">${fmtDist(p.d)}<small>${S.me ? "내 위치에서" : "지도 중심"}</small></span></button>`;
+    <span class="dist">${fmtDist(p.d)}<small>${S.me ? "직선거리" : "지도 중심에서"}</small></span></button>`;
 }
 function renderList(c, list) {
   const note = c.id === "taxi" ? `<div class="note">서울·인천은 공공데이터 승차대, 그 밖의 지역은 ${Kakao.ready() ? "카카오맵·OpenStreetMap" : "OpenStreetMap"} 검색 결과예요. 아는 승차대가 안 보이면 오른쪽 <b>➕</b> 버튼으로 직접 등록하세요.</div>`
@@ -144,7 +144,7 @@ function openDetail(c, p) {
   const n = navLinks(p);
   const d = S.me ? distanceM(S.me.lat, S.me.lon, p.lat, p.lon) : null;
   let body = `<div class="detail"><h3>${c.icon} ${esc(p.name)}</h3><p>${esc(p.sub || "")}</p><p>${esc(p.addr || "")}</p>
-    ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtDist(d)} · ${fmtDrive(d)}</p>` : ""}</div>
+    ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtLine(d)}</p><p class="small muted" style="margin-top:-6px">내 위치에서 직선거리예요. 실제 도로 시간은 아래 카카오맵·T맵에서 확인하세요.</p>` : ""}</div>
     ${p.note ? `<div class="note">${p.note}</div>` : ""}
     <div class="navs"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
   const isBd = p.raw && p.raw.cap != null;
@@ -180,7 +180,7 @@ function parkHTML(r) {
     <div class="calc"><div class="res"><span>🧮 <span id="calcH">10시간</span> 세우면</span><b id="calcFee"></b></div>
       <input type="range" id="calcR" min="1" max="48" value="20" step="1"><small class="muted">30분 단위 · 1일권 자동 적용 · 할인: ${esc(r.note)}</small></div>
     <div class="note">🔄 <b>실시간 빈자리</b>는 공개된 무료 자료가 없어 앱에서 바로 보여 드리지 못해요. 아래 버튼으로 카카오맵·T맵에서 확인하세요 (주차장 연동 시 남은 면수 표시).
-      <div class="row"><a class="btn" href="https://map.kakao.com/link/search/${q}" target="_blank" rel="noopener">🟡 카카오맵 빈자리</a><a class="btn ghost" href="tmap://search?name=${q}">🚗 T맵 빈자리</a></div></div>
+      <div class="row"><a class="btn" href="https://map.kakao.com/link/search/${q}" target="_blank" rel="noopener">🟡 카카오맵 빈자리</a><a class="btn ghost" href="${/Android/i.test(navigator.userAgent) ? `intent://search?name=${q}#Intent;scheme=tmap;package=com.skt.tmap.ku;end` : `tmap://search?name=${q}`}">🚗 T맵 빈자리</a></div></div>
     <p class="small muted">결제 ${esc(r.pay)} · ${esc(r.org)} · 자료 기준일 ${esc(r.d)}</p>`;
 }
 function bindCalc(r) {
@@ -312,7 +312,7 @@ function pairHTML(x, i, pre = "r") {
   return `<button class="pair" data-i="${pre}${i}"><span class="pn">${i + 1}</span>
     <span class="pbody"><b>${PARK_BADGE[pk.kind]} · ${esc(pk.name)}</b>
     <small>${t ? `세우고 → 🚻 ${esc(t.name)} · ${how}` : `세우고 → 🚻 ${how}`}</small></span>
-    <span class="dist">${fmtDist(pk.d)}<small>세울 곳까지</small></span></button>`;
+    <span class="dist">${fmtDist(pk.d)}<small>세울 곳까지 직선</small></span></button>`;
 }
 
 function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
@@ -326,7 +326,7 @@ function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
       : `<p class="small muted" style="margin:0 0 10px">1km 안에서 공영주차장이나, 화장실이 바로 옆(150m 안)에 있는 승차대·도로변 주차장을 찾지 못했어요.</p>`);
   if (top) {
     const n = navLinks(top);
-    h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 화장실: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtDist(top.d)}</b> · ${fmtDrive(top.d)}
+    h += `<div class="note" style="border-color:rgba(255,77,94,.5);background:rgba(255,77,94,.12)"><b style="font-size:1.05rem">가장 가까운 화장실: ${esc(top.name)}</b><br>${esc(top.sub)} · <b style="color:var(--taxi)">${fmtLine(top.d)}</b>
       <div class="navs" style="margin-bottom:0"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div></div>`;
   }
   h += `<div class="sec">🚻 화장실 (가까운 순)</div>` + (wc.length ? wc.map((p, i) => itemHTML(wcCat, p, "w" + i)).join("") : `<div class="empty">1.5km 안에서 찾지 못했어요. 지하철역·주유소·편의점 큰 건물 화장실을 이용해 보세요.</div>`);

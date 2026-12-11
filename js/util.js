@@ -14,7 +14,8 @@ function distanceM(a, b, c, d) {
 }
 const fmtDist = (m) => (m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`);
 // 시내 주행 대략 시간 (평균 약 27km/h + 출발 1분, 실제는 교통 상황에 따라 다름)
-const fmtDrive = (m) => { const min = Math.max(1, Math.round(m / 1000 * 2.2 + 1)); return `차로 약 ${min}분`; };
+const fmtDrive = () => `실제 소요시간은 카카오맵·T맵에서 확인`;
+const fmtLine = (m) => `직선 ${fmtDist(m)}`;
 const won = (n) => n.toLocaleString("ko-KR") + "원";
 const hhmmss = (d = new Date()) => d.toTimeString().slice(0, 8);
 
@@ -36,7 +37,10 @@ function navLinks(p) {
   return {
     kakao: kakaoTo,
     kakaoWeb: `https://map.kakao.com/link/to/${n},${la},${lo}`,
-    tmap: `tmap://route?goalname=${n}&goalx=${lo}&goaly=${la}`,
+    // T맵: 안드로이드는 intent 방식(앱이 없으면 플레이스토어), 두 가지 파라미터 이름을 함께 보냄
+    tmap: /Android/i.test(navigator.userAgent)
+      ? `intent://route?rGoName=${n}&rGoX=${lo}&rGoY=${la}&goalname=${n}&goalx=${lo}&goaly=${la}#Intent;scheme=tmap;package=com.skt.tmap.ku;end`
+      : `tmap://route?goalname=${n}&goalx=${lo}&goaly=${la}&rGoName=${n}&rGoX=${lo}&rGoY=${la}`,
     naver: m ? `nmap://route/car?dlat=${la}&dlng=${lo}&dname=${n}&appname=taxi.mate` : `https://map.naver.com/p/search/${n}`
   };
 }
