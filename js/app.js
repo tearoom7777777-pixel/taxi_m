@@ -202,6 +202,13 @@ function openDetail(c, p) {
     ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">${p.from ? "📌 핀에서 " : "📍 "}${fmtLine(d)}</p><p id="roadInfo" class="road">🚗 실제 도로 거리·시간 계산 중…</p>` : ""}</div>
     ${p.note ? `<div class="note">${p.note}</div>` : ""}
     <div class="navs"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
+  const isSub = c.id === "sub" || /지하철|전철/.test(p.cat || "");
+  if (isSub) {                                       // 🚇 전철역: 열차 도착정보는 카카오맵 역 화면으로 연결
+    const su = p.url || `https://map.kakao.com/link/search/${encodeURIComponent(p.name)}`;
+    body += `<div class="note subnote">🚇 <b>열차 도착정보</b> (몇 분 후 · ○○행)
+      <div class="row"><a class="btn" href="${esc(su)}" target="_blank" rel="noopener">🚇 열차 도착·시간표 보기 (카카오맵)</a></div>
+      <small class="muted">공개된 무료 실시간 자료는 서울시 안 역만 있어서(정자·판교 등 경기도 역 미제공), 카카오맵 역 화면으로 연결해요.</small></div>`;
+  }
   const isBd = p.raw && p.raw.cap != null;
   if (isBd) body += parkHTML(p.raw);
   if (p.my) body += `<div class="note">⭐ 기사님이 직접 등록한 장소예요. ${esc(p.addr || "")}</div>`;

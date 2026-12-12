@@ -203,3 +203,5 @@ body.adding .bottom, body.adding .fabs, body.adding .sheet { display: none; }
 .urgent.pinned small { color: #fff; font-weight: 800; }
 .item .dist .rd { display: block; color: #7dd3fc; font-weight: 800; font-size: .72rem; }
 .note.pinnote { border-color: rgba(168,85,247,.55); background: rgba(168,85,247,.14); }
+
+.note.subnote { border-color: rgba(99,102,241,.55); background: rgba(99,102,241,.14); }
