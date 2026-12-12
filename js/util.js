@@ -31,9 +31,12 @@ function navLinks(p) {
   const n = encodeURIComponent(p.name), la = p.lat, lo = p.lon;
   const m = isMobile();
   // 출발지(내 위치)와 도착지 이름·좌표를 함께 넘겨서 카카오맵이 바로 경로를 계산하게 함
-  const me = typeof S !== "undefined" && S.me;
-  const kakaoTo = me ? `https://map.kakao.com/link/by/car/${encodeURIComponent("내 위치")},${me.lat.toFixed(6)},${me.lon.toFixed(6)}/${n},${la},${lo}`
+  // 📌 핀 주변 검색에서 열었으면 출발지 = 핀(내 차가 있다고 가정한 곳)
+  const me = p.from || (typeof S !== "undefined" && S.me);
+  const sName = encodeURIComponent(p.from ? "핀 위치" : "내 위치");
+  const kakaoTo = me ? `https://map.kakao.com/link/by/car/${sName},${me.lat.toFixed(6)},${me.lon.toFixed(6)}/${n},${la},${lo}`
     : `https://map.kakao.com/link/to/${n},${la},${lo}`;
+  const nvStart = p.from ? `slat=${p.from.lat.toFixed(6)}&slng=${p.from.lon.toFixed(6)}&sname=${sName}&` : "";
   return {
     kakao: kakaoTo,
     kakaoWeb: `https://map.kakao.com/link/to/${n},${la},${lo}`,
@@ -41,7 +44,7 @@ function navLinks(p) {
     tmap: /Android/i.test(navigator.userAgent)
       ? `intent://route?rGoName=${n}&rGoX=${lo}&rGoY=${la}&goalname=${n}&goalx=${lo}&goaly=${la}#Intent;scheme=tmap;package=com.skt.tmap.ku;end`
       : `tmap://route?goalname=${n}&goalx=${lo}&goaly=${la}&rGoName=${n}&rGoX=${lo}&rGoY=${la}`,
-    naver: m ? `nmap://route/car?dlat=${la}&dlng=${lo}&dname=${n}&appname=taxi.mate` : `https://map.naver.com/p/search/${n}`
+    naver: m ? `nmap://route/car?${nvStart}dlat=${la}&dlng=${lo}&dname=${n}&appname=taxi.mate` : `https://map.naver.com/p/search/${n}`
   };
 }
 

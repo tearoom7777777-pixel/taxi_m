@@ -44,6 +44,7 @@ function buildUI() {
   $("#followBtn").onclick = () => { setFollow(!S.follow); if (S.follow && S.me) MapX.setView(S.me.lat, S.me.lon, 16); };
   $("#refreshBtn").onclick = () => { locateOnce(true); refreshActive(); };
   $("#addBtn").onclick = startAdd;
+  $("#pinBtn").onclick = togglePin;
   $("#addCancel").onclick = endAdd;
   $("#addTypes").onclick = (e) => { const b = e.target.closest("[data-t]"); if (!b) return; $$("#addTypes button").forEach((x) => x.classList.toggle("on", x === b)); };
   $("#addSave").onclick = saveAdd;
@@ -59,6 +60,27 @@ function buildUI() {
   setFollow(S.follow);
 }
 
+/* ---------- 📌 핀: 지도를 옮긴 곳을 급해요 기준으로 ---------- */
+function setPin(p) {
+  S.pin = p;
+  const L = MapX.layer("pin"); L.clear();
+  $("#pinBtn").classList.toggle("on", !!p);
+  $("#urgentBtn small").textContent = p ? "📌 핀 주변 찾기" : "화장실 + 세울 곳";
+  $("#urgentBtn").classList.toggle("pinned", !!p);
+  if (p) L.add({ lat: p.lat, lon: p.lon, icon: "📌", color: "#a855f7", big: true, z: 9, onClick: () => toast("📌 내 차가 있다고 가정한 위치예요. 오른쪽 📌 버튼을 다시 누르면 OFF돼요.") });
+}
+// 📌 버튼 = 누름 스위치(ON/OFF): 한 번 누르면 지도 가운데에 핀 꽂기, 또 누르면 핀 빼고 내 GPS 위치로 복귀
+function togglePin() {
+  if (S.pin) {
+    setPin(null);
+    setFollow(true); if (S.me) MapX.setView(S.me.lat, S.me.lon, 16);
+    toast("📌 핀 OFF · 내 GPS 위치로 돌아왔어요. 🚻 급해요는 다시 내 위치 기준이에요.");
+    return;
+  }
+  const c = MapX.getCenter();
+  setFollow(false); setPin({ lat: c.lat, lon: c.lon });
+  toast("📌 핀 ON · 지도 가운데에 꽂았어요. 🚻 급해요는 핀 주변을 찾아요. (다시 누르면 OFF)");
+}
 function setFollow(on) { S.follow = on; $("#followBtn").classList.toggle("on", on); }
 
 /* ---------- 위치 (30초 · 1분 · 실시간) ---------- */
@@ -128,23 +150,42 @@ function itemHTML(c, p, i) {
   const extra = "";
   return `<button class="item" data-i="${i}" style="--c:${c.color}"><span class="ic">${c.icon}</span>
     <span style="min-width:0"><b>${esc(p.name)}</b><small>${esc(p.sub || "")}${p.sub && p.addr ? " · " : ""}${esc(p.addr || "")}${extra}</small></span>
-    <span class="dist">${fmtDist(p.d)}<small>${S.me ? "직선거리" : "지도 중심에서"}</small></span></button>`;
+    <span class="dist">${fmtDist(p.d)}<small>${S.listBase === "pin" ? "핀에서 직선" : S.me ? "직선거리" : "지도 중심에서"}</small><small class="rd" data-road="${p.lat},${p.lon}"></small></span></button>`;
 }
 function renderList(c, list) {
   const note = c.id === "taxi" ? `<div class="note">서울·인천은 공공데이터 승차대, 그 밖의 지역은 ${Kakao.ready() ? "카카오맵·OpenStreetMap" : "OpenStreetMap"} 검색 결과예요. 아는 승차대가 안 보이면 오른쪽 <b>➕</b> 버튼으로 직접 등록하세요.</div>`
     : c.id === "bdpark" ? `<div class="note">🌙 <b>퇴근 후 택시 주차</b>: 모두 24시간 운영 · 1일권 대부분 6,000원 · 월정기권 60,000원(가능한 곳). 실시간 빈자리는 각 주차장에서 <b>카카오맵/T맵</b> 버튼으로 확인하세요.</div>`
     : c.id === "wc" ? `<div class="note">공중·개방화장실 외에 <b>지하철역·주유소·LPG충전소</b> 화장실도 쓸 수 있어요. 🚻 급해요 버튼은 이것까지 한꺼번에 찾아줘요.</div>` : "";
+  S.listBase = null;
   openSheet(`${c.icon} ${c.name} · ${list.length}곳`, note + (list.length ? list.slice(0, 60).map((p, i) => itemHTML(c, p, i)).join("") : `<div class="empty">이 지역에는 찾은 곳이 없어요.<br>지도를 옮기고 🔍 버튼을 눌러 보세요.</div>`));
   $("#shBody").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) openDetail(c, list[+b.dataset.i]); };
+  fillRoads($("#shBody"));
+}
+/* 목록 항목에 실제 도로 시간 채우기 — 화면에 보이는 항목만, 한 목록에 최대 30곳 (무료 사용량 아끼기) */
+function fillRoads(root, from) {
+  const org = from || S.me;
+  if (!org || !root) return;
+  const me = { lat: org.lat, lon: org.lon }; let n = 0;
+  const go = (el) => {
+    if (n++ >= 30) return;
+    const [la, lo] = el.dataset.road.split(",").map(Number);
+    el.textContent = "🚗 …";
+    Road.get(me, { lat: la, lon: lo }).then((v) => { el.textContent = v ? `🚗 도로 약 ${Road.min(v.s)}분` : ""; });
+  };
+  const els = root.querySelectorAll("[data-road]");
+  if (!("IntersectionObserver" in window)) { els.forEach(go); return; }
+  const io = new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) { io.unobserve(en.target); go(en.target); } }));
+  els.forEach((el) => io.observe(el));
 }
 
 /* ---------- 상세 ---------- */
 function openDetail(c, p) {
   MapX.setView(p.lat, p.lon, 17); setFollow(false);
   const n = navLinks(p);
-  const d = S.me ? distanceM(S.me.lat, S.me.lon, p.lat, p.lon) : null;
+  const org = p.from || S.me;                        // 핀 주변 검색에서 열었으면 핀 기준
+  const d = org ? distanceM(org.lat, org.lon, p.lat, p.lon) : null;
   let body = `<div class="detail"><h3>${c.icon} ${esc(p.name)}</h3><p>${esc(p.sub || "")}</p><p>${esc(p.addr || "")}</p>
-    ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📍 ${fmtLine(d)}</p><p id="roadInfo" class="road">🚗 실제 도로 거리·시간 계산 중…</p>` : ""}</div>
+    ${d != null ? `<p style="color:var(--taxi);font-weight:900;font-size:1.05rem">${p.from ? "📌 핀에서 " : "📍 "}${fmtLine(d)}</p><p id="roadInfo" class="road">🚗 실제 도로 거리·시간 계산 중…</p>` : ""}</div>
     ${p.note ? `<div class="note">${p.note}</div>` : ""}
     <div class="navs"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
   const isBd = p.raw && p.raw.cap != null;
@@ -159,10 +200,10 @@ function openDetail(c, p) {
   $("#backList").onclick = () => (S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
   if (isBd) bindCalc(p.raw);
   if (d != null) {
-    const me = { ...S.me };
+    const me = { lat: org.lat, lon: org.lon };
     Road.get(me, p).then((v) => {
       const el = $("#roadInfo"); if (!el) return;
-      el.innerHTML = v ? `${Road.text(v)} <small>(카카오 길찾기 · 실제 도로·교통 기준)</small>`
+      el.innerHTML = v ? `${Road.text(v)} <small>(${p.from ? "📌 핀에서 출발 · " : ""}카카오 길찾기 · 실제 도로·교통 기준)</small>`
         : `<small>실제 도로 시간을 불러오지 못했어요. 카카오맵·T맵에서 확인하세요.</small>`;
     });
   }
@@ -198,13 +239,14 @@ function bindCalc(r) {
 
 /* ---------- 🚻 급해요 ---------- */
 async function urgent() {
-  openSheet("🚻 급해요! 가까운 곳 찾는 중…", `<div class="empty">📍 내 위치 확인 중…</div>`);
-  if (!S.me) {
+  const usePin = !!S.pin;
+  openSheet("🚻 급해요! 가까운 곳 찾는 중…", `<div class="empty">${usePin ? "📌 핀 주변을 찾는 중…" : "📍 내 위치 확인 중…"}</div>`);
+  if (!usePin && !S.me) {
     try { await new Promise((ok, no) => navigator.geolocation.getCurrentPosition((p) => { onPos(p); ok(); }, no, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 })); }
     catch { openSheet("🚻 급해요!", `<div class="empty">위치를 알 수 없어 지도 가운데를 기준으로 찾을게요.</div>`); }
   }
-  const ref = S.me || MapX.getCenter();
-  setFollow(true); MapX.setView(ref.lat, ref.lon, 16);
+  const ref = usePin ? S.pin : (S.me || MapX.getCenter());
+  setFollow(!usePin); MapX.setView(ref.lat, ref.lon, 16);
   const area = (r) => ({ lat: ref.lat, lon: ref.lon, radius: r, pages: 1 });
   const wcCat = { icon: "🚻", name: "화장실", color: "#ef4444", id: "wc", urgent: true };
   const pkCat = { icon: "🅿️", name: "세울 곳", color: "#3b82f6", id: "park", urgent: true };
@@ -251,7 +293,8 @@ async function urgent() {
   wc.forEach((p) => Lw.add({ lat: p.lat, lon: p.lon, icon: "🚻", color: "#ef4444", big: true, z: 8, onClick: () => openDetail(wcCat, p) }));
   pk.forEach((p) => Lp.add({ lat: p.lat, lon: p.lon, icon: "🅿️", color: "#3b82f6", z: 7, onClick: () => openDetail(pkCat, p) }));
   if (wc[0]) MapX.fit([[ref.lat, ref.lon], ...wc.slice(0, 3).map((p) => [p.lat, p.lon]), ...pk.slice(0, 2).map((p) => [p.lat, p.lon])]);
-  S.urgentList = { wc, pk, wcCat, pkCat, pairs, pubPairs };
+  if (usePin) { const f = { lat: ref.lat, lon: ref.lon }; [...wc, ...pk].forEach((p) => (p.from = f)); [...pairs, ...pubPairs].forEach((x) => { x.park.from = f; }); }
+  S.urgentList = { wc, pk, wcCat, pkCat, pairs, pubPairs, base: usePin ? "pin" : "me" };
   renderUrgent(S.urgentList);
 }
 /* ---------- 세우고 → 다녀오기 (주차 + 화장실 짝 추천) ---------- */
@@ -320,12 +363,14 @@ function pairHTML(x, i, pre = "r") {
   return `<button class="pair" data-i="${pre}${i}"><span class="pn">${i + 1}</span>
     <span class="pbody"><b>${PARK_BADGE[pk.kind]} · ${esc(pk.name)}</b>
     <small>${t ? `세우고 → 🚻 ${esc(t.name)} · ${how}` : `세우고 → 🚻 ${how}`}</small></span>
-    <span class="dist">${fmtDist(pk.d)}<small>세울 곳까지 직선</small><small class="rd" data-rd="${pre}${i}"></small></span></button>`;
+    <span class="dist">${fmtDist(pk.d)}<small>${S.listBase === "pin" ? "핀에서 직선" : "세울 곳까지 직선"}</small><small class="rd" data-rd="${pre}${i}"></small></span></button>`;
 }
 
-function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
+function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [], base = "me" }) {
   const top = wc[0];
-  let h = "";
+  S.listBase = base;
+  let h = base === "pin" ? `<div class="note pinnote">📌 <b>핀 주변</b>을 기준으로 찾았어요. 직선거리와 🚗 도로 시간 모두 <b>📌 핀에서 출발</b> 기준이에요. (카카오맵·네이버 길안내도 핀에서 출발해요. T맵은 항상 실제 내 위치에서 출발해요)
+      <div class="row"><button class="btn ghost" id="toMe">📍 내 위치 기준으로 다시 찾기</button></div></div>` : "";
   if (pairs.length) {
     h += `<div class="sec">⭐ 추천: 세우고 → 다녀오기 <span class="muted small">(가까운 순)</span></div>` + pairs.map((x, i) => pairHTML(x, i, "r")).join("");
   }
@@ -340,9 +385,11 @@ function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
   h += `<div class="sec">🚻 화장실 (가까운 순)</div>` + (wc.length ? wc.map((p, i) => itemHTML(wcCat, p, "w" + i)).join("") : `<div class="empty">1.5km 안에서 찾지 못했어요. 지하철역·주유소·편의점 큰 건물 화장실을 이용해 보세요.</div>`);
   h += `<div class="sec">🅿️ 택시 잠깐 세울 곳</div>` + (pk.length ? pk.map((p, i) => itemHTML(pkCat, p, "p" + i)).join("") : `<div class="empty">가까운 주차장을 찾지 못했어요.</div>`);
   h += `<p class="small muted">⚠️ 정차·주차 금지 구역과 버스정류장·횡단보도 앞은 피하세요. 개방화장실은 건물 운영 시간에만 열려요.</p>`;
-  openSheet(`🚻 급해요! · 화장실 ${wc.length} · 세울 곳 ${pk.length}`, h);
-  if (S.me) {                                         // 추천 카드에 실제 도로 시간 채우기
-    const me = { ...S.me };
+  openSheet(`${base === "pin" ? "📌 핀 주변" : "🚻 급해요!"} · 화장실 ${wc.length} · 세울 곳 ${pk.length}`, h);
+  const org = base === "pin" && S.pin ? S.pin : S.me;  // 핀 모드면 핀에서 출발 기준
+  fillRoads($("#shBody"), org);
+  if (org) {                                          // 추천 카드에 실제 도로 시간 채우기
+    const me = { lat: org.lat, lon: org.lon };
     [["r", pairs], ["q", pubPairs]].forEach(([pre, arr]) => arr.forEach((x, i) => {
       Road.get(me, x.park).then((v) => { const el = document.querySelector(`[data-rd="${pre}${i}"]`); if (el && v) el.textContent = `🚗 도로 약 ${Road.min(v.s)}분`; });
     }));
@@ -350,6 +397,7 @@ function renderUrgent({ wc, pk, wcCat, pkCat, pairs = [], pubPairs = [] }) {
   }
   $("#sheet").classList.remove("min");
   $("#shBody").onclick = (e) => {
+    if (e.target.closest("#toMe")) { setPin(null); urgent(); return; }
     const b = e.target.closest("[data-i]"); if (!b) return;
     const k = b.dataset.i;
     if (k[0] === "r" || k[0] === "q") {              // 짝 추천: 세울 곳으로 길안내
