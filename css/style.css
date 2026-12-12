@@ -205,3 +205,12 @@ body.adding .bottom, body.adding .fabs, body.adding .sheet { display: none; }
 .note.pinnote { border-color: rgba(168,85,247,.55); background: rgba(168,85,247,.14); }
 
 .note.subnote { border-color: rgba(99,102,241,.55); background: rgba(99,102,241,.14); }
+
+.arr { margin: 8px 0 4px; }
+.arrg { background: rgba(0,0,0,.18); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
+.arrh { font-size: .92rem; margin-bottom: 4px; }
+.arrh .ln { display: inline-block; background: #6366f1; color: #fff; border-radius: 999px; padding: 1px 8px; font-size: .72rem; font-weight: 800; margin-right: 2px; }
+.arrr { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-top: 1px dashed rgba(255,255,255,.08); }
+.arrr b { color: var(--taxi); white-space: nowrap; }
+.arrr em { font-style: normal; background: #ef4444; color: #fff; border-radius: 6px; padding: 0 5px; font-size: .7rem; margin-left: 3px; }
+.arrm { margin: -2px 0 2px; }

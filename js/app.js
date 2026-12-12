@@ -203,11 +203,12 @@ function openDetail(c, p) {
     ${p.note ? `<div class="note">${p.note}</div>` : ""}
     <div class="navs"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>`;
   const isSub = c.id === "sub" || /지하철|전철/.test(p.cat || "");
-  if (isSub) {                                       // 🚇 전철역: 열차 도착정보는 카카오맵 역 화면으로 연결
+  if (isSub) {                                       // 🚇 전철역: 실시간 열차 도착정보 (양방향)
     const su = p.url || `https://map.kakao.com/link/search/${encodeURIComponent(p.name)}`;
-    body += `<div class="note subnote">🚇 <b>열차 도착정보</b> (몇 분 후 · ○○행)
-      <div class="row"><a class="btn" href="${esc(su)}" target="_blank" rel="noopener">🚇 열차 도착·시간표 보기 (카카오맵)</a></div>
-      <small class="muted">공개된 무료 실시간 자료는 서울시 안 역만 있어서(정자·판교 등 경기도 역 미제공), 카카오맵 역 화면으로 연결해요.</small></div>`;
+    body += `<div class="note subnote">🚇 <b>실시간 열차 도착</b> <small class="muted" id="arrAt"></small>
+      <div id="arr" class="arr">불러오는 중…</div>
+      <div class="row"><button class="btn ghost" id="arrRe">⟳ 새로고침</button><a class="btn ghost" href="${esc(su)}" target="_blank" rel="noopener">🚇 카카오맵 역 화면</a></div>
+      <small class="muted">서울 열린데이터광장 실시간 자료 · 30초마다 자동 갱신 · 실제와 1~2분 차이가 날 수 있어요.</small></div>`;
   }
   const isBd = p.raw && p.raw.cap != null;
   if (isBd) body += parkHTML(p.raw);
@@ -217,6 +218,7 @@ function openDetail(c, p) {
     <button class="btn ghost" id="backList">← 목록</button></div>`;
   openSheet(`${c.icon} ${c.name}`, body);
   $("#sheet").classList.remove("min");
+  if ($("#arr")) Subway.start(p);
   if (p.my) $("#delMy").onclick = () => { My.del(p.id); toast("삭제했어요"); closeSheet(); refreshActive(); };
   $("#backList").onclick = () => (S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
   if (isBd) bindCalc(p.raw);
@@ -486,3 +488,71 @@ document.addEventListener("visibilitychange", () => {
 });
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+
+
+/* ---------- 🚇 실시간 열차 도착정보 (양방향) ---------- */
+const Subway = (() => {
+  const LINES = { "1001": "1호선", "1002": "2호선", "1003": "3호선", "1004": "4호선", "1005": "5호선", "1006": "6호선", "1007": "7호선", "1008": "8호선", "1009": "9호선",
+    "1061": "중앙선", "1063": "경의중앙선", "1065": "공항철도", "1067": "경춘선", "1075": "수인분당선", "1077": "신분당선", "1081": "경강선", "1092": "우이신설선", "1093": "서해선", "1094": "신림선", "1032": "GTX-A" };
+  let timer = null;
+  // "정자역 신분당선" → 역 이름 "정자", 노선 "신분당선"
+  function parse(p) {
+    const words = (p.name || "").replace(/\(.*?\)/g, "").trim().split(/\s+/);
+    let st = words[0].replace(/역$/, "");
+    if (st === "서울") st = "서울";
+    const lineWord = words.slice(1).join(" ") || "";
+    const id = Object.keys(LINES).find((k) => lineWord && (lineWord.includes(LINES[k]) || LINES[k].includes(lineWord.replace(/선$/, ""))));
+    return { st, id };
+  }
+  function when(x) {
+    const at = x.at ? new Date(x.at.replace(" ", "T") + "+09:00").getTime() : Date.now();
+    const lag = Math.max(0, (Date.now() - at) / 1000);
+    if (x.sec > 0) {
+      const left = x.sec - lag;
+      return left <= 40 ? "곧 도착" : `${Math.ceil(left / 60)}분 후`;
+    }
+    const m = { "0": "진입 중", "1": "도착", "2": "출발", "3": "전역 출발", "4": "전역 진입", "5": "전역 도착" }[x.cd];
+    if (x.cd === "99" || !m) return (x.m2 || "").replace(/\s+/g, " ");
+    return m;
+  }
+  function render(p, data) {
+    const el = $("#arr"); if (!el) return false;
+    const { id } = parse(p);
+    if (!data || !data.ok || !data.list.length) {
+      el.innerHTML = `<p class="small muted">${data && data.code === "INFO-200" ? "지금은 도착 예정 열차가 없어요 (운행 종료이거나 자료가 없는 역이에요)." : "도착정보를 불러오지 못했어요. 아래 카카오맵 역 화면에서 확인하세요."}</p>`;
+      return true;
+    }
+    let list = data.list;
+    if (id && list.some((x) => x.id === id)) list = list.filter((x) => x.id === id);   // 이 노선만
+    const groups = {};
+    list.forEach((x) => { const k = x.id + "|" + x.ud; (groups[k] = groups[k] || []).push(x); });
+    const keys = Object.keys(groups).sort();
+    el.innerHTML = keys.map((k) => {
+      const arr = groups[k].sort((a, b) => (a.ord || "").localeCompare(b.ord || "")).slice(0, 2);
+      const [lid, ud] = k.split("|");
+      const up = /상행|외선/.test(ud);
+      const way = (arr[0].way || "").split("-").map((t) => t.trim());
+      return `<div class="arrg"><div class="arrh"><span class="ln">${LINES[lid] || "전철"}</span> ${up ? "⬆" : "⬇"} <b>${esc(way[0] || arr[0].dest + "행")}</b> <small class="muted">${esc(way[1] || "")} · ${esc(ud)}</small></div>`
+        + arr.map((x, i) => `<div class="arrr"><span>${i === 0 ? "이번" : "다음"} · ${esc(x.dest)}행${x.kind && x.kind !== "일반" ? ` <em>${esc(x.kind)}</em>` : ""}${x.last ? ` <em>막차</em>` : ""}</span><b>${esc(when(x))}</b></div>`
+          + (x.sec > 0 && x.m3 ? `<div class="arrm small muted">지금 ${esc(x.m3)} 부근</div>` : "")).join("") + `</div>`;
+    }).join("");
+    const t = $("#arrAt"); if (t) t.textContent = `· ${hhmmss(new Date())} 기준`;
+    return true;
+  }
+  async function load(p) {
+    const { st } = parse(p);
+    if (!CONFIG.ROUTE_API) return null;
+    try {
+      const r = await fetch(`${CONFIG.ROUTE_API}subway?st=${encodeURIComponent(st)}`);
+      return await r.json();
+    } catch { return null; }
+  }
+  function start(p) {
+    clearInterval(timer);
+    const go = async () => { if (!$("#arr")) { clearInterval(timer); return; } render(p, await load(p)); };
+    go();
+    timer = setInterval(go, 30000);
+    const re = $("#arrRe"); if (re) re.onclick = go;
+  }
+  return { start, parse, when };
+})();
