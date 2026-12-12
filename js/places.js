@@ -143,6 +143,11 @@ async function findPlaces(cat, area) {
   const addUniq = (arr) => list.push(...arr.filter((p) => !list.some((q) => distanceM(q.lat, q.lon, p.lat, p.lon) < 40)));
   if (cat.kakao && Kakao.ready()) {
     let k = await Kakao.search(cat.kakao, area).catch(() => []);
+    // 화면 안 검색은 '정확도 순 30곳'까지만 와서 가까운 곳이 빠질 수 있음 → 기준점에서 '가까운 순'으로도 한 번 더 찾기
+    if (area.near) {
+      const kn = await Kakao.search(cat.kakao, { lat: area.near.lat, lon: area.near.lon, radius: 3000, pages: 2 }).catch(() => []);
+      k.push(...kn.filter((p) => !k.some((q) => q.id === p.id)));
+    }
     if (cat.filter) k = k.filter(cat.filter);
     // 화면 안에 결과가 적으면 주변 3km까지 넓혀서 다시 찾기
     if (cat.widen && area.rect && list.length + k.length < 5) {

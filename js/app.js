@@ -117,10 +117,18 @@ function onErr(e) {
 }
 
 /* ---------- 분류별 찾기 ---------- */
-function searchArea() {
+// 기준점: 📌 핀(내 차가 있다고 가정) > 내 위치(지도가 내 근처일 때) > 지도 가운데
+function baseRef() {
+  if (S.pin) return { pt: S.pin, kind: "pin" };
+  const c = MapX.getCenter();
+  if (S.me && (S.follow || distanceM(S.me.lat, S.me.lon, c.lat, c.lon) < 1500)) return { pt: S.me, kind: "me" };
+  return { pt: c, kind: "map" };
+}
+function searchArea(near) {
   const z = MapX.getZoom();
-  if (z >= 13) return { rect: MapX.getBounds(), pages: 2 };
-  const c = MapX.getCenter(); return { lat: c.lat, lon: c.lon, radius: 4000, pages: 2 };
+  const nb = near ? { near: { lat: near.lat, lon: near.lon } } : {};
+  if (z >= 13) return { rect: MapX.getBounds(), pages: 2, ...nb };
+  const c = MapX.getCenter(); return { lat: c.lat, lon: c.lon, radius: 4000, pages: 2, ...nb };
 }
 function refreshActive() { S.active.forEach((id) => showCat(catById(id), false)); }
 
@@ -129,10 +137,11 @@ async function showCat(c, openList) {
   S.lastCat = c.id;
   if (openList) openSheet(`${c.icon} ${c.name}`, `<div class="empty"><span class="fab spin" style="display:inline-grid;width:auto;height:auto;background:none;box-shadow:none;border:0">⟳</span> 찾는 중…</div>`);
   let list;
-  try { list = await findPlaces(c, c.local && !c.kakao ? {} : searchArea()); }
+  const base = baseRef();
+  try { list = await findPlaces(c, c.local && !c.kakao ? {} : searchArea(base.pt)); }
   catch { if (openList) openSheet(`${c.icon} ${c.name}`, `<div class="empty">지금은 장소 정보를 불러오지 못했어요.<br>잠시 뒤 다시 누르거나, ⚙️ 설정에서 카카오 키를 넣으면 더 잘 찾아요.</div>`); return; }
-  const ref = S.me || MapX.getCenter();
-  list.forEach((p) => (p.d = distanceM(ref.lat, ref.lon, p.lat, p.lon)));
+  const ref = base.pt;
+  list.forEach((p) => { p.d = distanceM(ref.lat, ref.lon, p.lat, p.lon); if (base.kind === "pin") p.from = { lat: ref.lat, lon: ref.lon }; else delete p.from; });
   list.sort((a, b) => a.d - b.d);
   S.results[c.id] = list;
   const L = MapX.layer(c.id); L.clear();
@@ -142,7 +151,7 @@ async function showCat(c, openList) {
   });
   if (openList) {
     if (c.special) { MapX.fit(list.map((p) => [p.lat, p.lon])); }
-    renderList(c, list);
+    renderList(c, list, base.kind);
   }
 }
 
@@ -150,16 +159,21 @@ function itemHTML(c, p, i) {
   const extra = "";
   return `<button class="item" data-i="${i}" style="--c:${c.color}"><span class="ic">${c.icon}</span>
     <span style="min-width:0"><b>${esc(p.name)}</b><small>${esc(p.sub || "")}${p.sub && p.addr ? " · " : ""}${esc(p.addr || "")}${extra}</small></span>
-    <span class="dist">${fmtDist(p.d)}<small>${S.listBase === "pin" ? "핀에서 직선" : S.me ? "직선거리" : "지도 중심에서"}</small><small class="rd" data-road="${p.lat},${p.lon}"></small></span></button>`;
+    <span class="dist">${fmtDist(p.d)}<small>${S.listBase === "pin" ? "핀에서 직선" : S.listBase === "map" || !S.me ? "지도 가운데에서" : "직선거리"}</small><small class="rd" data-road="${p.lat},${p.lon}"></small></span></button>`;
 }
-function renderList(c, list) {
+function renderList(c, list, kind = "me") {
   const note = c.id === "taxi" ? `<div class="note">서울·인천은 공공데이터 승차대, 그 밖의 지역은 ${Kakao.ready() ? "카카오맵·OpenStreetMap" : "OpenStreetMap"} 검색 결과예요. 아는 승차대가 안 보이면 오른쪽 <b>➕</b> 버튼으로 직접 등록하세요.</div>`
     : c.id === "bdpark" ? `<div class="note">🌙 <b>퇴근 후 택시 주차</b>: 모두 24시간 운영 · 1일권 대부분 6,000원 · 월정기권 60,000원(가능한 곳). 실시간 빈자리는 각 주차장에서 <b>카카오맵/T맵</b> 버튼으로 확인하세요.</div>`
     : c.id === "wc" ? `<div class="note">공중·개방화장실 외에 <b>지하철역·주유소·LPG충전소</b> 화장실도 쓸 수 있어요. 🚻 급해요 버튼은 이것까지 한꺼번에 찾아줘요.</div>` : "";
-  S.listBase = null;
-  openSheet(`${c.icon} ${c.name} · ${list.length}곳`, note + (list.length ? list.slice(0, 60).map((p, i) => itemHTML(c, p, i)).join("") : `<div class="empty">이 지역에는 찾은 곳이 없어요.<br>지도를 옮기고 🔍 버튼을 눌러 보세요.</div>`));
-  $("#shBody").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) openDetail(c, list[+b.dataset.i]); };
-  fillRoads($("#shBody"));
+  S.listBase = kind === "pin" ? "pin" : kind === "map" ? "map" : null;
+  const where = kind === "pin" ? `<div class="note pinnote">📌 <b>핀 주변</b>(내 차가 있다고 가정한 곳) 기준이에요. 직선거리와 🚗 도로 시간 모두 핀에서 출발 기준이에요.</div>`
+    : kind === "map" ? `<div class="note">🗺️ 지금 <b>지도 화면</b>에 보이는 곳 기준이에요. 직선거리는 지도 가운데에서, 🚗 도로 시간은 내 위치에서 출발 기준이에요.<div class="row"><button class="btn ghost" id="nearMe">📍 내 주변에서 다시 찾기</button></div></div>` : "";
+  openSheet(`${c.icon} ${c.name} · ${kind === "pin" ? "📌 핀 주변 " : kind === "map" ? "지도 화면 " : "내 주변 "}${list.length}곳`, where + note + (list.length ? list.slice(0, 60).map((p, i) => itemHTML(c, p, i)).join("") : `<div class="empty">이 지역에는 찾은 곳이 없어요.<br>지도를 옮기고 🔍 버튼을 눌러 보세요.</div>`));
+  $("#shBody").onclick = (e) => {
+    if (e.target.closest("#nearMe")) { setFollow(true); if (S.me) MapX.setView(S.me.lat, S.me.lon, 15); setTimeout(() => showCat(c, true), 600); return; }
+    const b = e.target.closest("[data-i]"); if (b) openDetail(c, list[+b.dataset.i]);
+  };
+  fillRoads($("#shBody"), kind === "pin" ? S.pin : S.me);
 }
 /* 목록 항목에 실제 도로 시간 채우기 — 화면에 보이는 항목만, 한 목록에 최대 30곳 (무료 사용량 아끼기) */
 function fillRoads(root, from) {
