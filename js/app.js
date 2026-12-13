@@ -47,6 +47,7 @@ function buildUI() {
   $("#refreshBtn").onclick = () => { locateOnce(true); refreshActive(); };
   $("#addBtn").onclick = startAdd;
   $("#pinBtn").onclick = togglePin;
+  $("#destBtn").onclick = toggleDest;
   $("#addCancel").onclick = endAdd;
   $("#addTypes").onclick = (e) => { const b = e.target.closest("[data-t]"); if (!b) return; $$("#addTypes button").forEach((x) => x.classList.toggle("on", x === b)); };
   $("#addSave").onclick = saveAdd;
@@ -461,6 +462,88 @@ function saveAdd() {
 /* ---------- 시트 ---------- */
 function openSheet(title, html) { $("#shTitle").textContent = title; $("#shBody").innerHTML = html; $("#sheet").hidden = false; $("#shBody").scrollTop = 0; document.body.classList.add("sheet-open"); }
 function closeSheet() { $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); MapX.layer("urgent-wc").clear(); MapX.layer("urgent-pk").clear(); S.urgentList = null; }
+
+/* ---------- 🏁 목적지 깃발: 내 위치 → 목적지 경로 비교 (ON/OFF) ---------- */
+const RT_COLOR = { rec: "#22c55e", time: "#3b82f6", dist: "#f59e0b", free: "#a855f7", local: "#ef4444" };
+function toggleDest() {
+  if (S.dest) {                                           // OFF
+    S.dest = null; S.routes = null;
+    MapX.layer("dest").clear(); MapX.clearLines("rt");
+    $("#destBtn").classList.remove("on");
+    if (($("#shTitle").textContent || "").startsWith("🏁")) closeSheet();
+    setFollow(true); if (S.me) MapX.setView(S.me.lat, S.me.lon, 16);
+    toast("🏁 목적지 OFF · 내 GPS 위치로 돌아왔어요.");
+    return;
+  }
+  if (!S.me) { toast("📍 내 위치를 아직 못 찾았어요. 잠시 후 다시 눌러 주세요."); locateOnce(); return; }
+  const c = MapX.getCenter();
+  if (distanceM(S.me.lat, S.me.lon, c.lat, c.lon) < 50) { toast("🏁 지도를 목적지로 옮긴 다음 눌러 주세요. (지역 버튼·🔎 기타 지역도 돼요)"); return; }
+  setFollow(false);
+  S.dest = { lat: c.lat, lon: c.lon, name: "목적지" };
+  $("#destBtn").classList.add("on");
+  const L = MapX.layer("dest"); L.clear();
+  L.add({ lat: c.lat, lon: c.lon, icon: "🏁", color: "#16a34a", big: true, z: 9, onClick: showRoutes });
+  toast("🏁 목적지 ON · 내 위치에서 가는 경로를 계산해요. (다시 누르면 OFF)");
+  showRoutes();
+}
+async function destName(d) {                              // 목적지 주소 알아내기
+  if (typeof kakao === "undefined" || !kakao.maps.services) return "";
+  return new Promise((ok) => new kakao.maps.services.Geocoder().coord2Address(d.lon, d.lat, (r, st) => {
+    if (st !== kakao.maps.services.Status.OK || !r[0]) return ok("");
+    ok((r[0].road_address && r[0].road_address.address_name) || (r[0].address && r[0].address.address_name) || "");
+  }));
+}
+async function showRoutes() {
+  const d = S.dest; if (!d) return;
+  openSheet("🏁 목적지까지 경로", `<div class="empty">🚗 여러 경로를 계산하는 중…</div>`);
+  $("#sheet").classList.remove("min");
+  const me = { lat: S.me.lat, lon: S.me.lon };
+  const [addr, data] = await Promise.all([destName(d).catch(() => ""), (async () => {
+    try { const r = await fetch(`${CONFIG.ROUTE_API}routes?o=${me.lon.toFixed(6)},${me.lat.toFixed(6)}&d=${d.lon.toFixed(6)},${d.lat.toFixed(6)}`); return await r.json(); } catch { return null; }
+  })()]);
+  if (!S.dest) return;
+  d.addr = addr;
+  const line = distanceM(me.lat, me.lon, d.lat, d.lon);
+  let list = (data && data.list || []).filter((x) => x.ok);
+  const seen = [];                                        // 같은 경로는 하나로 합치기
+  list = list.filter((x) => { const s = seen.find((y) => Math.abs(y.m - x.m) < 30 && Math.abs(y.s - x.s) < 30); if (s) { s.also = (s.also || []).concat(x.name); return false; } seen.push(x); return true; });
+  S.routes = list;
+  const fast = Math.min(...list.map((x) => x.s)), short = Math.min(...list.map((x) => x.m));
+  const n = navLinks({ name: addr || "목적지", lat: d.lat, lon: d.lon });
+  let h = `<div class="detail"><p class="small muted">📍 내 위치 → 🏁 ${esc(addr || "목적지")}</p>
+    <p style="color:var(--taxi);font-weight:900;font-size:1.05rem">📏 직선 ${fmtDist(line)}</p></div>`;
+  if (!list.length) {
+    const code = data && data.list && data.list[0] && data.list[0].code;
+    h += `<div class="note">${code === 104 ? "출발지와 목적지가 너무 가까워요." : "경로를 계산하지 못했어요. 인터넷을 확인하거나, 아래 길안내 버튼으로 확인하세요."}</div>`;
+  } else {
+    h += `<div class="sec">🚗 경로 비교 · 누르면 지도에 그 경로를 진하게 보여줘요</div>` + list.map((x, i) => {
+      const tags = [x.s === fast ? `<em class="tg fast">가장 빠름</em>` : "", x.m === short ? `<em class="tg short">가장 짧음</em>` : "", x.toll > 0 ? `<em class="tg toll">유료도로</em>` : `<em class="tg free">무료</em>`].join("");
+      return `<button class="route" data-r="${i}" style="--rc:${RT_COLOR[x.k] || "#64748b"}"><span class="dot"></span>
+        <span class="rt"><b>${esc(x.name)}</b>${tags}${x.also ? `<small class="muted"> (= ${x.also.map(esc).join(", ")})</small>` : ""}
+        <small>🚗 ${fmtDist(x.m)} · <b class="mn">약 ${Math.max(1, Math.round(x.s / 60))}분</b> · 통행료 ${x.toll ? won(x.toll) : "없음"}${x.taxi ? ` · 택시요금 약 ${won(x.taxi)}` : ""}</small>
+        ${x.roads && x.roads.length ? `<small class="muted">🛣️ ${x.roads.map(esc).join(" → ")}</small>` : ""}</span></button>`;
+    }).join("");
+  }
+  h += `<div class="navs"><a class="nav kakao" href="${n.kakao}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a><a class="nav tmap" href="${n.tmap}"><i>🚗</i>T맵</a><a class="nav naver" href="${n.naver}"><i>🟢</i>네이버</a></div>
+    <div class="row"><button class="btn ghost" id="rtRe">⟳ 지금 위치에서 다시 계산</button><button class="btn ghost" id="rtOff">🏁 목적지 OFF</button></div>
+    <p class="small muted">카카오 길찾기 기준 · 실제 교통 상황에 따라 달라질 수 있어요. 길안내 버튼은 실제로 고른 경로와 조금 다를 수 있어요.</p>`;
+  openSheet(`🏁 목적지까지 경로${list.length ? ` · ${list.length}가지` : ""}`, h);
+  $("#sheet").classList.remove("min");
+  drawRoutes(0);
+  $("#shBody").onclick = (e) => {
+    if (e.target.closest("#rtRe")) { showRoutes(); return; }
+    if (e.target.closest("#rtOff")) { toggleDest(); return; }
+    const b = e.target.closest("[data-r]"); if (b) drawRoutes(+b.dataset.r);
+  };
+}
+function drawRoutes(sel) {
+  const list = S.routes || []; MapX.clearLines("rt");
+  list.forEach((x, i) => { if (i !== sel) MapX.line("rt" + i, x.path, { color: RT_COLOR[x.k] || "#64748b", w: 4, op: 0.45, z: 1 }); });
+  const x = list[sel];
+  if (x) { MapX.line("rt" + sel, x.path, { color: RT_COLOR[x.k] || "#22c55e", w: 8, op: 0.95, z: 3 }); MapX.fit(x.path.concat([[S.me.lat, S.me.lon], [S.dest.lat, S.dest.lon]])); }
+  else if (S.dest && S.me) MapX.fit([[S.me.lat, S.me.lon], [S.dest.lat, S.dest.lon]]);
+  $$(".route").forEach((b) => b.classList.toggle("on", +b.dataset.r === sel));
+}
 
 /* ---------- 🔎 기타 지역으로 이동 (주소·건물 이름 검색) ---------- */
 function openGo() {

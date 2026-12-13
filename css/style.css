@@ -222,3 +222,12 @@ body.adding .bottom, body.adding .fabs, body.adding .sheet { display: none; }
 .goform input { flex: 1; min-width: 0; font-size: 1rem; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: inherit; }
 .golist .item { width: 100%; }
 @media (min-width: 700px) { .modal.attop .mbox { border-radius: 24px; margin-top: 20px; } }
+
+.fab.dest.on { background: #16a34a; color: #fff; box-shadow: 0 0 0 3px rgba(22,163,74,.35), 0 4px 14px rgba(0,0,0,.4); }
+.route { display: grid; grid-template-columns: 14px 1fr; gap: 10px; align-items: start; width: 100%; text-align: left; padding: 10px 12px; border-radius: 14px; background: var(--panel2); margin-bottom: 8px; border: 2px solid transparent; }
+.route.on { border-color: var(--rc); background: rgba(255,255,255,.06); }
+.route .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--rc); margin-top: 4px; }
+.route .rt small { display: block; margin-top: 2px; }
+.route .mn { color: var(--taxi); }
+.tg { font-style: normal; font-size: .68rem; font-weight: 800; border-radius: 6px; padding: 1px 6px; margin-left: 5px; color: #fff; }
+.tg.fast { background: #3b82f6; } .tg.short { background: #f59e0b; color: #111; } .tg.toll { background: #ef4444; } .tg.free { background: #16a34a; }

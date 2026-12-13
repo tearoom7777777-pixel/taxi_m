@@ -2,6 +2,7 @@
 const MapX = (() => {
   let engine = "leaflet", map = null, meMk = null, meCircle = null, traffic = false;
   const layers = {};
+  const lines = {};
   let moveCb = () => {};
 
   async function init(useKakao, center) {
@@ -67,6 +68,22 @@ const MapX = (() => {
     return (layers[name] = api);
   }
 
+  // 경로 선 그리기 (pts: [[위도, 경도], ...])
+  function line(name, pts, opt = {}) {
+    clearLine(name);
+    if (!pts || pts.length < 2) return;
+    let o;
+    if (engine === "kakao") {
+      o = new kakao.maps.Polyline({ path: pts.map((p) => new kakao.maps.LatLng(p[0], p[1])), strokeWeight: opt.w || 6, strokeColor: opt.color || "#22c55e", strokeOpacity: opt.op ?? 0.9, strokeStyle: "solid", zIndex: opt.z || 2 });
+      o.setMap(map);
+    } else {
+      o = L.polyline(pts, { color: opt.color || "#22c55e", weight: opt.w || 6, opacity: opt.op ?? 0.9, interactive: false }).addTo(map);
+    }
+    lines[name] = o;
+  }
+  function clearLine(name) { const o = lines[name]; if (!o) return; engine === "kakao" ? o.setMap(null) : o.remove(); delete lines[name]; }
+  function clearLines(prefix) { Object.keys(lines).filter((k) => k.startsWith(prefix)).forEach(clearLine); }
+
   function setMe(lat, lon, acc) {
     if (engine === "kakao") {
       const pos = new kakao.maps.LatLng(lat, lon);
@@ -91,5 +108,5 @@ const MapX = (() => {
   }
   const getZoom = () => (engine === "kakao" ? 19 - map.getLevel() : map.getZoom());
 
-  return { init, setView, getCenter, getBounds, fit, layer, setMe, setTraffic, getZoom, onMove: (cb) => (moveCb = cb), get engine() { return engine; } };
+  return { init, setView, getCenter, getBounds, fit, layer, line, clearLine, clearLines, setMe, setTraffic, getZoom, onMove: (cb) => (moveCb = cb), get engine() { return engine; } };
 })();
