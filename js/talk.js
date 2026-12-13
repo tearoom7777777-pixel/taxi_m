@@ -5,6 +5,7 @@
 const TALK_YN = [["Yes", "네"], ["No", "아니요"]];
 const TALK = [
   { id: "ride", name: "🚕 탑승", list: [
+    ["제가 영어 소통을 못해서 휴대폰으로 소통하고자 합니다. 양해 바랍니다. 이제부터 휴대폰으로 소통을 시작하겠습니다.", "I'm sorry, I can't speak English well, so I'd like to talk with you using my phone. Thank you for your understanding. Let's start talking with my phone now.", [["Okay, no problem!", "네, 괜찮아요!"], ["Sure, thank you.", "좋아요, 고마워요."]]],
     ["안녕하세요! 어디로 가세요?", "Hello! Where would you like to go?", [["I'll type the address.", "주소를 입력할게요.", "dest"], ["I'll show you on my phone.", "휴대폰으로 보여 드릴게요."]]],
     ["주소나 지도를 보여 주시겠어요?", "Could you show me the address or a map?"],
     ["목적지를 휴대폰에 입력해 주세요.", "Please type your destination here.", "dest"],
@@ -88,13 +89,14 @@ const Talk = (() => {
     root.hidden = false; document.body.classList.add("talk-open");
     renderTabs(); renderList();
   }
-  function close() { try { speechSynthesis.cancel(); } catch (e) {} root.hidden = true; $("#tkShow").hidden = true; document.body.classList.remove("talk-open"); }
+  function close() { stopRec(); try { speechSynthesis.cancel(); } catch (e) {} root.hidden = true; $("#tkShow").hidden = true; document.body.classList.remove("talk-open"); }
   function renderTabs() {
-    $("#tkTabs").innerHTML = TALK.map((g) => `<button class="tk-tab ${g.id === tab ? "on" : ""}" data-tk-tab="${g.id}">${g.name}</button>`).join("")
+    $("#tkTabs").innerHTML = `<button class="tk-tab voice ${tab === "voice" ? "on" : ""}" data-tk-tab="voice">🎤 말로 통역</button>` + TALK.map((g) => `<button class="tk-tab ${g.id === tab ? "on" : ""}" data-tk-tab="${g.id}">${g.name}</button>`).join("")
       + `<button class="tk-tab guest ${tab === "guest" ? "on" : ""}" data-tk-tab="guest">🙋 손님이 고르기</button>`;
   }
   function renderList() {
     const b = $("#tkBody");
+    if (tab === "voice") { b.innerHTML = voiceHTML(); renderHist(); b.scrollTop = 0; return; }
     if (tab === "guest") {
       b.innerHTML = `<p class="tk-note">휴대폰을 손님께 건네 주세요. 손님이 누르면 <b>한국어로 크게</b> 보이고 소리도 나와요.</p>
         <div class="tk-ask">Please choose what you want to say. 👇</div>
@@ -157,16 +159,103 @@ const Talk = (() => {
   function onClick(e) {
     const t = e.target;
     if (t.closest("[data-tk-close]")) { close(); return; }
-    const tb = t.closest("[data-tk-tab]"); if (tb) { tab = tb.dataset.tkTab; $("#tkShow").hidden = true; renderTabs(); renderList(); return; }
-    if (t.closest("[data-tk-back]")) { try { speechSynthesis.cancel(); } catch (e) {} $("#tkShow").hidden = true; return; }
+    const tb = t.closest("[data-tk-tab]"); if (tb) { stopRec(); tab = tb.dataset.tkTab; $("#tkShow").hidden = true; renderTabs(); renderList(); return; }
+    if (t.closest("[data-tk-back]")) { stopRec(); try { speechSynthesis.cancel(); } catch (e) {} $("#tkShow").hidden = true; return; }
     const s = $("#tkShow");
     const sy = t.closest("[data-tk-say]"); if (sy) { if (sy.dataset.tkSay === "en") say(s._en, "en-US"); else say(s._ko, "ko-KR"); return; }
     const pb = t.closest("[data-tk-p]"); if (pb) { showPhrase(TALK.find((x) => x.id === tab).list[+pb.dataset.tkP]); return; }
     const gb = t.closest("[data-tk-guest]"); if (gb) { showReply(TALK_GUEST[+gb.dataset.tkGuest]); return; }
     const rb = t.closest("[data-tk-rep]"); if (rb) { showReply(s._rep[+rb.dataset.tkRep]); return; }
     const nb = t.closest("[data-tk-n]"); if (nb) { showPhrase(s._p, nb.dataset.tkN); return; }
+    const vb = t.closest("[data-vc]"); if (vb) { listen(vb.dataset.vc); return; }
+    if (t.closest("[data-vc-stop]")) { stopRec(); return; }
+    const hb = t.closest("[data-vc-h]"); if (hb) { const h = hist[+hb.dataset.vcH]; if (h) showResult(h.from, h.q, h.t, false); return; }
+    if (t.closest("[data-vc-clr]")) { hist = []; store.set("tm_talk_hist", hist); renderHist(); return; }
+  }
+
+  /* ---------- 🎤 말로 통역 (음성 인식 → 중간 서버 AI 번역 → 큰 글씨 + 음성) ---------- */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, recFrom = null, hist = store.get("tm_talk_hist", []);
+  function voiceHTML() {
+    return `<p class="tk-note">버튼을 누르고 말하면 번역해서 <b>크게 보여 주고 읽어</b> 줘요. 말이 끝나면 자동으로 번역해요.</p>
+      ${SR ? "" : `<p class="tk-warn">⚠️ 이 휴대폰(브라우저)에서는 음성 인식이 안 돼요. 아래 칸에 글로 써 주세요. (안드로이드 크롬 추천)</p>`}
+      <div class="vc-btns"><button class="vc ko" data-vc="ko"><i>🎤</i><b>기사님 말하기</b><small>한국어 → 영어</small></button>
+        <button class="vc en" data-vc="en"><i>🎤</i><b>Passenger speaks</b><small>English → 한국어</small></button></div>
+      <div class="vc-live" id="vcLive" hidden></div>
+      <form class="tk-dest" id="vcForm"><select id="vcLang" aria-label="번역 방향"><option value="ko">한→영</option><option value="en">EN→한</option></select>
+        <input id="vcInp" type="text" placeholder="글로 써도 돼요 / Type here" autocomplete="off" enterkeyhint="send"><button class="btn" type="submit">번역</button></form>
+      <div class="tk-sec">🕘 최근 대화 <small>(누르면 다시 보기 · 번역 횟수 안 씀)</small></div><div id="vcHist"></div>`;
+  }
+  function renderHist() {
+    const h = $("#vcHist"); if (!h) return;
+    h.innerHTML = hist.length ? hist.map((x, i) => `<button class="tk-p vh ${x.from}" data-vc-h="${i}"><b>${esc(x.from === "ko" ? x.t : x.t)}</b><small>${x.from === "ko" ? "🚕 기사님" : "🙋 손님"} · ${esc(x.q)}</small></button>`).join("")
+      + `<button class="btn ghost small" data-vc-clr style="margin-top:4px">최근 대화 지우기</button>` : `<p class="tk-note">아직 대화가 없어요.</p>`;
+  }
+  function live(html) { const l = $("#tkShow").hidden ? $("#vcLive") : $("#vcLive2"); if (!l) return; l.hidden = !html; l.innerHTML = html || ""; }
+  function stopRec() { try { if (rec) rec.abort(); } catch (e) {} rec = null; live(""); }
+  function listen(from) {
+    if (!SR) { toast("음성 인식이 안 되는 브라우저예요. 글로 써 주세요."); const i = $("#vcInp"); if (i) i.focus(); return; }
+    if (rec) { const same = recFrom === from; try { rec.stop(); } catch (e) {} if (same) return; }
+    try { speechSynthesis.cancel(); } catch (e) {}
+    const r = new SR(); rec = r; recFrom = from;
+    r.lang = from === "ko" ? "ko-KR" : "en-US"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    let fin = "", tmp = "";
+    const msg = from === "ko" ? "🎙️ 듣고 있어요… 한국어로 말씀하세요" : "🎙️ Listening… Please speak in English";
+    const paint = () => live(`<div class="vc-on ${from}"><b>${msg}</b><p>${esc(fin + tmp) || "…"}</p><button class="btn ghost small" data-vc-stop>그만 듣기</button></div>`);
+    paint();
+    r.onresult = (e) => { tmp = ""; for (let i = e.resultIndex; i < e.results.length; i++) { const x = e.results[i]; if (x.isFinal) fin += x[0].transcript; else tmp += x[0].transcript; } paint(); };
+    r.onerror = (e) => {
+      const m = { "not-allowed": "마이크 권한을 허용해 주세요. (주소창 왼쪽 자물쇠 → 권한 → 마이크)", "service-not-allowed": "마이크 권한을 허용해 주세요.", "no-speech": from === "ko" ? "말소리가 안 들렸어요. 다시 눌러 말해 주세요." : "No speech heard. Please try again.", "network": "음성 인식에 인터넷이 필요해요.", "audio-capture": "마이크를 찾을 수 없어요." }[e.error];
+      if (m) toast(m, 3500);
+    };
+    r.onend = () => {
+      if (rec !== r) return;
+      rec = null; live("");
+      const q = (fin || tmp).trim();
+      if (q) translate(from, q);
+    };
+    try { r.start(); } catch (e) { rec = null; live(""); toast("음성 인식을 시작하지 못했어요. 다시 눌러 주세요."); }
+  }
+  async function translate(from, q) {
+    if (typeof CONFIG === "undefined" || !CONFIG.ROUTE_API) { toast("중간 서버 주소가 없어요."); return; }
+    const s = $("#tkShow");
+    s.innerHTML = `<div class="tk-who">${from === "ko" ? "🚕 기사님 말" : "🙋 손님 말 (Passenger)"}</div><div class="tk-ko" style="text-align:left">${esc(q)}</div><div class="tk-wait">⏳ 번역 중… <small>Translating…</small></div>`;
+    s.hidden = false;
+    let j = null;
+    try {
+      Usage.add("ai"); Usage.add("cf");
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+      const r = await fetch(`${CONFIG.ROUTE_API}tr?from=${from}&q=${encodeURIComponent(q.slice(0, 300))}`, { signal: ctl.signal }); clearTimeout(tm);
+      j = await r.json();
+    } catch (e) { j = { ok: false, err: navigator.onLine === false ? "offline" : "net" }; }
+    if (!j || !j.ok) {
+      const m = { noai: "Cloudflare 중간 서버에 <b>AI 연결(바인딩)</b>이 아직 안 되어 있어요. 설명대로 연결해 주세요.", limit: "오늘 무료 번역 한도를 다 썼어요. <b>오전 9시</b>에 다시 돼요. 💬 문장 카드는 계속 쓸 수 있어요.", offline: "인터넷이 끊겼어요. 💬 문장 카드는 인터넷 없이도 돼요.", bad: "문장이 너무 길어요. 짧게 나눠서 말해 주세요." }[j && j.err] || "번역하지 못했어요. 잠시 뒤 다시 해 주세요. (중간 서버 코드가 최신인지 확인)";
+      s.innerHTML = `<div class="tk-who">⚠️ 번역 실패</div><div class="tk-ko" style="text-align:left">${esc(q)}</div><p class="tk-warn">${m}</p><div class="tk-btns"><button class="btn ghost" data-tk-back>← 돌아가기</button></div>`;
+      return;
+    }
+    hist.unshift({ from, q, t: j.text, at: Date.now() }); hist = hist.slice(0, 30); store.set("tm_talk_hist", hist);
+    renderHist();
+    showResult(from, q, j.text, true);
+  }
+  function showResult(from, q, t, speak) {
+    const s = $("#tkShow"), ko = from === "ko";
+    s.innerHTML = `<div class="tk-who">${ko ? "🚕 기사님 → 🙋 손님" : "🙋 Passenger → 🚕 기사님"}</div>
+      <div class="tk-big ${ko ? "en" : "ko"}" data-tk-say="${ko ? "en" : "ko"}">${esc(t)}</div>
+      <div class="tk-ko">${ko ? "🇰🇷" : "🇬🇧"} ${esc(q)}</div>
+      <div class="vc-live" id="vcLive2" hidden></div>
+      <div class="vc-btns">${ko ? `<button class="vc en" data-vc="en"><i>🎤</i><b>Your answer</b><small>손님 대답 듣기</small></button>` : `<button class="vc ko" data-vc="ko"><i>🎤</i><b>기사님 대답</b><small>한국어로 말하기</small></button>`}</div>
+      <div class="tk-btns"><button class="btn ghost" data-tk-back>← 돌아가기</button><button class="btn" data-tk-say="${ko ? "en" : "ko"}">🔊 다시 듣기</button></div>
+      <p class="tk-note" style="margin-top:12px">ℹ️ AI 번역이라 가끔 어색할 수 있어요. 요금·시간처럼 중요한 숫자는 💬 문장 카드로 한 번 더 확인하세요.</p>`;
+    s.hidden = false; s.scrollTop = 0;
+    if (ko) s._en = t; else s._ko = t;
+    if (speak) say(t, ko ? "en-US" : "ko-KR");
   }
   document.addEventListener("submit", (e) => {
+    if (e.target.id === "vcForm") {
+      e.preventDefault(); const q = $("#vcInp").value.trim();
+      if (!q) { toast("번역할 말을 써 주세요."); return; }
+      $("#vcInp").value = ""; translate($("#vcLang").value, q);
+    }
     if (e.target.id === "tkNumForm") {
       e.preventDefault(); const v = parseInt($("#tkNum").value, 10);
       if (v > 0) showPhrase($("#tkShow")._p, v); else toast("숫자를 입력해 주세요.");

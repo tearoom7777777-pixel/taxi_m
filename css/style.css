@@ -288,3 +288,28 @@ body.talk-open .fabs, body.talk-open .bottom, body.talk-open .top { display: non
 .tk-dest input { flex: 1; min-width: 0; font-size: 1.1rem; padding: 14px; border-radius: 14px; border: 2px solid #0284c7; background: #fff; color: #111; }
 .tk-dest .btn { white-space: nowrap; }
 .tk-big.ko { word-break: keep-all; }
+
+/* 🎤 말로 통역 */
+.tk-tab.voice { background: #7c3aed; color: #fff; }
+.tk-tab.voice.on { background: #a855f7; box-shadow: 0 0 0 3px rgba(168,85,247,.35); }
+.tk-warn { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.4); color: #fecaca; border-radius: 12px; padding: 10px 12px; font-size: .95rem; }
+.vc-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 10px; }
+.vc-btns:has(> :only-child) { grid-template-columns: 1fr; }
+.vc { border-radius: 20px; padding: 18px 8px; text-align: center; font-weight: 900; }
+.vc i { display: block; font-style: normal; font-size: 2.2rem; }
+.vc b { display: block; font-size: 1.15rem; margin-top: 4px; }
+.vc small { display: block; font-size: .85rem; opacity: .85; margin-top: 2px; }
+.vc.ko { background: #0284c7; color: #fff; }
+.vc.en { background: var(--taxi); color: #111; }
+.vc-live { margin: 4px 0 10px; }
+.vc-on { border-radius: 16px; padding: 14px; border: 2px solid; animation: vcp 1.2s ease-in-out infinite; }
+.vc-on.ko { border-color: #0284c7; background: rgba(2,132,199,.12); }
+.vc-on.en { border-color: var(--taxi); background: rgba(255,198,41,.1); }
+.vc-on p { font-size: 1.3rem; font-weight: 800; margin: 8px 0; min-height: 1.6em; }
+@keyframes vcp { 50% { box-shadow: 0 0 0 6px rgba(168,85,247,.18); } }
+#vcForm select { border-radius: 14px; padding: 0 8px; font-weight: 800; background: var(--panel2); color: var(--ink); border: 1px solid var(--line); }
+.tk-sec { font-weight: 900; margin: 16px 2px 8px; }
+.tk-sec small { color: var(--muted); font-weight: 600; }
+.tk-p.vh.en { border-left: 4px solid var(--taxi); }
+.tk-p.vh.ko { border-left: 4px solid #0284c7; }
+.tk-wait { text-align: center; font-size: 1.3rem; font-weight: 900; margin: 30px 0; }
