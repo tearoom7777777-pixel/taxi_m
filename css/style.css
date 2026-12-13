@@ -313,3 +313,9 @@ body.talk-open .fabs, body.talk-open .bottom, body.talk-open .top { display: non
 .tk-p.vh.en { border-left: 4px solid var(--taxi); }
 .tk-p.vh.ko { border-left: 4px solid #0284c7; }
 .tk-wait { text-align: center; font-size: 1.3rem; font-weight: 900; margin: 30px 0; }
+
+/* 🌐 손님 언어 고르기 */
+.tk-langs { display: flex; gap: 6px; align-items: center; padding: 2px 12px 4px; flex: none; overflow-x: auto; scrollbar-width: none; }
+.tk-langs span { color: var(--muted); font-size: .85rem; font-weight: 700; white-space: nowrap; margin-right: 2px; }
+.tk-lg { flex: none; padding: 8px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--ink); font-weight: 800; white-space: nowrap; }
+.tk-lg.on { background: #fff; color: #111; border-color: #fff; }
