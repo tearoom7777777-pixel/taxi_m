@@ -31,7 +31,9 @@ function buildUI() {
     setTimeout(refreshActive, 700);
   };
   $("#cats").innerHTML = CATS.map((c) => `<button class="cat ${c.special ? "special" : ""} ${S.active.includes(c.id) ? "on" : ""}" data-c="${c.id}" style="--c:${c.color}"><i>${c.icon}</i><span>${c.name}</span></button>`).join("");
+  $("#cats").insertAdjacentHTML("beforeend", `<button class="cat special" data-usage style="--c:#14b8a6"><i>📊</i><span>오늘 사용량</span></button>`);
   $("#cats").onclick = (e) => {
+    if (e.target.closest("[data-usage]")) { showUsage(); return; }
     const b = e.target.closest("[data-c]"); if (!b) return;
     const c = catById(b.dataset.c);
     if (S.active.includes(c.id) && S.lastCat === c.id) { // 두 번째 누르면 끄기
@@ -488,6 +490,7 @@ function toggleDest() {
 }
 async function destName(d) {                              // 목적지 주소 알아내기
   if (typeof kakao === "undefined" || !kakao.maps.services) return "";
+  Usage.add("addr");
   return new Promise((ok) => new kakao.maps.services.Geocoder().coord2Address(d.lon, d.lat, (r, st) => {
     if (st !== kakao.maps.services.Status.OK || !r[0]) return ok("");
     ok((r[0].road_address && r[0].road_address.address_name) || (r[0].address && r[0].address.address_name) || "");
@@ -499,7 +502,7 @@ async function showRoutes() {
   $("#sheet").classList.remove("min");
   const me = { lat: S.me.lat, lon: S.me.lon };
   const [addr, data] = await Promise.all([destName(d).catch(() => ""), (async () => {
-    try { const r = await fetch(`${CONFIG.ROUTE_API}routes?o=${me.lon.toFixed(6)},${me.lat.toFixed(6)}&d=${d.lon.toFixed(6)},${d.lat.toFixed(6)}`); return await r.json(); } catch { return null; }
+    try { Usage.add("road", 5); Usage.add("cf"); const r = await fetch(`${CONFIG.ROUTE_API}routes?o=${me.lon.toFixed(6)},${me.lat.toFixed(6)}&d=${d.lon.toFixed(6)},${d.lat.toFixed(6)}`); return await r.json(); } catch { return null; }
   })()]);
   if (!S.dest) return;
   d.addr = addr;
@@ -545,6 +548,45 @@ function drawRoutes(sel) {
   $$(".route").forEach((b) => b.classList.toggle("on", +b.dataset.r === sel));
 }
 
+/* ---------- 📊 오늘 사용량 (무료 한도 대비) ---------- */
+function showUsage() {
+  const u = Usage.get(), c = u.c;
+  const rows = [
+    ["map", "카카오 지도 불러오기", 300000, "앱을 켤 때"],
+    ["kw", "카카오 키워드 장소 검색", 100000, "장소 버튼 · 급해요 · 기타 지역"],
+    ["cat", "카카오 카테고리 장소 검색", 100000, "주차장 · 주유소 · 전철역 등"],
+    ["addr", "카카오 주소·좌표 변환", 100000, "기타 지역 · 🏁 목적지 주소"],
+    ["road", "카카오 자동차 길찾기", 10000, "🚗 도로 시간 · 🏁 경로(1번에 5건)"],
+    ["cf", "Cloudflare 중간 서버", 100000, "도로 시간 · 열차 · 경로 요청", "매일 오전 9시 초기화"],
+    ["sub", "서울 실시간 지하철", 1000, "🚇 열차 도착 (최대치)"]
+  ];
+  const pct = (n, lim) => (n / lim) * 100;
+  const fmtP = (p) => (p === 0 ? "0%" : p < 0.1 ? "0.1% 미만" : p.toFixed(p < 10 ? 1 : 0) + "%");
+  const now = new Date();
+  let h = `<div class="note">📅 <b>${u.day}</b> · ${hhmmss(now)} 기준 · <b>이 휴대폰</b>에서 오늘 보낸 요청 수예요.</div>
+    <div class="usage">` + rows.map(([k, name, lim, where, reset]) => {
+      const n = c[k] || 0, p = pct(n, lim);
+      const col = p >= 80 ? "#ef4444" : p >= 50 ? "#f59e0b" : "#22c55e";
+      return `<div class="ug"><div class="ugh"><b>${name}</b><span><b style="color:${col}">${n.toLocaleString("ko-KR")}</b> / ${lim.toLocaleString("ko-KR")}건 · ${fmtP(p)}</span></div>
+        <div class="bar"><i style="width:${Math.min(100, Math.max(p, n ? 1.5 : 0))}%;background:${col}"></i></div>
+        <small class="muted">${where}${reset ? " · " + reset : ""}</small></div>`;
+    }).join("") + `</div>`;
+  const mb = (c.bytes || 0) / 1048576;
+  h += `<div class="ug"><div class="ugh"><b>📶 받은 데이터 (잴 수 있는 만큼)</b><span><b>${mb < 0.1 ? "0.1MB 미만" : mb.toFixed(1) + "MB"}</b></span></div>
+      <small class="muted">카카오 지도 그림처럼 휴대폰이 크기를 알려주지 않는 것은 빠져서 실제보다 적어요. 정확한 양은 휴대폰 설정 → 연결 → 데이터 사용 → Chrome</small></div>
+    <div class="note small">ℹ️ <b>다른 기기(PC 등)에서 쓴 양은 빠져 있어요.</b> 카카오·서울은 매일 자정, Cloudflare는 매일 오전 9시에 0으로 돌아가요. 서울 지하철은 서버가 같은 역을 30초 동안 다시 묻지 않아서 실제 사용은 이보다 적어요.</div>
+    <div class="sec">정확한 공식 사용량 보기 (PC 추천)</div>
+    <div class="row">
+      <a class="btn ghost" href="https://dash.cloudflare.com" target="_blank" rel="noopener">☁️ Cloudflare</a>
+      <a class="btn ghost" href="https://developers.kakao.com/console/app/1689935" target="_blank" rel="noopener">🟡 카카오 (쿼터)</a>
+      <a class="btn ghost" href="https://data.seoul.go.kr/together/mypage/actkeyMng_ss.do" target="_blank" rel="noopener">🚇 서울 (이용내역)</a>
+    </div>
+    <div class="row"><button class="btn ghost" id="ugRe">⟳ 새로고침</button></div>`;
+  openSheet("📊 오늘 사용량 · 무료 한도 대비", h);
+  $("#sheet").classList.remove("min");
+  $("#shBody").onclick = (e) => { if (e.target.closest("#ugRe")) showUsage(); };
+}
+
 /* ---------- 🔎 기타 지역으로 이동 (주소·건물 이름 검색) ---------- */
 function openGo() {
   const m = $("#goModal");
@@ -578,6 +620,7 @@ async function goSearch(q) {
   let out = [];
   if (await Kakao.load() && typeof kakao !== "undefined" && kakao.maps.services) {
     const sv = kakao.maps.services;
+    Usage.add("addr"); Usage.add("kw");
     const addr = await new Promise((ok) => new sv.Geocoder().addressSearch(q, (r, st) => ok(st === sv.Status.OK ? r : []), { size: 10 }));
     addr.forEach((a) => out.push({ t: "addr", name: (a.road_address && a.road_address.address_name) || a.address_name,
       addr: a.road_address && a.address && a.address.address_name !== a.road_address.address_name ? "지번 " + a.address.address_name : "", lat: +a.y, lon: +a.x }));
@@ -692,6 +735,7 @@ const Subway = (() => {
     const { st } = parse(p);
     if (!CONFIG.ROUTE_API) return null;
     try {
+      Usage.add("sub"); Usage.add("cf");
       const r = await fetch(`${CONFIG.ROUTE_API}subway?st=${encodeURIComponent(st)}`);
       return await r.json();
     } catch { return null; }

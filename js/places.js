@@ -31,7 +31,7 @@ const Kakao = (() => {
     p = new Promise((ok) => {
       const s = document.createElement("script");
       s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${key()}&libraries=services&autoload=false`;
-      s.onload = () => { try { kakao.maps.load(() => ok(true)); } catch { ok(false); } };
+      s.onload = () => { try { kakao.maps.load(() => { Usage.add("map"); ok(true); }); } catch { ok(false); } };
       s.onerror = () => ok(false);
       document.head.appendChild(s);
       setTimeout(() => ok(false), 10000);
@@ -43,6 +43,7 @@ const Kakao = (() => {
     return new Promise((ok) => {
       const ps = new kakao.maps.services.Places();
       const cb = (r, st) => ok(st === kakao.maps.services.Status.OK ? r : []);
+      Usage.add(q.kw ? "kw" : "cat");
       if (q.kw) ps.keywordSearch(q.kw, cb, { ...opt, ...(q.cat ? { category_group_code: q.cat } : {}) });
       else ps.categorySearch(q.cat, cb, opt);
     });

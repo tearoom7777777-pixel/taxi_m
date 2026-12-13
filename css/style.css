@@ -231,3 +231,9 @@ body.adding .bottom, body.adding .fabs, body.adding .sheet { display: none; }
 .route .mn { color: var(--taxi); }
 .tg { font-style: normal; font-size: .68rem; font-weight: 800; border-radius: 6px; padding: 1px 6px; margin-left: 5px; color: #fff; }
 .tg.fast { background: #3b82f6; } .tg.short { background: #f59e0b; color: #111; } .tg.toll { background: #ef4444; } .tg.free { background: #16a34a; }
+
+.ug { background: var(--panel2); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
+.ugh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: .9rem; }
+.ugh span { white-space: nowrap; font-size: .82rem; }
+.ug .bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); margin: 6px 0 4px; overflow: hidden; }
+.ug .bar i { display: block; height: 100%; border-radius: 99px; }

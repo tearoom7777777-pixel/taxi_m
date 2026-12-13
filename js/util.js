@@ -48,6 +48,25 @@ function navLinks(p) {
   };
 }
 
+/* ---------- 📊 오늘 사용량 세기 (이 휴대폰 기준, 한국 시간 자정에 0으로) ---------- */
+const Usage = (() => {
+  const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  let d = store.get("tm_usage", null);
+  const fresh = () => { if (!d || d.day !== today()) d = { day: today(), c: {}, since: Date.now() }; return d; };
+  function add(k, n = 1) { fresh(); d.c[k] = (d.c[k] || 0) + n; store.set("tm_usage", d); }
+  let seen = 0;                                          // 받은 데이터(브라우저가 잴 수 있는 만큼)
+  function bytes() {
+    try {
+      const es = performance.getEntriesByType("resource");
+      let b = 0; for (let i = seen; i < es.length; i++) b += es[i].transferSize || 0;
+      seen = es.length; if (b) add("bytes", b);
+    } catch {}
+  }
+  setInterval(bytes, 30000);
+  document.addEventListener("visibilitychange", bytes);
+  return { add, get: () => (bytes(), fresh()) };
+})();
+
 /* ---------- 실제 도로 거리·시간 (카카오 길찾기, 중간 서버 경유) ---------- */
 const Road = (() => {
   const cache = new Map();                       // 같은 구간은 2분 동안 다시 묻지 않음
@@ -59,6 +78,7 @@ const Road = (() => {
     if (c && Date.now() - c.t < 120000) return c.v;
     try {
       const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 6000);
+      Usage.add("road"); Usage.add("cf");
       const r = await fetch(`${CONFIG.ROUTE_API}?o=${o}&d=${d}`, { signal: ctl.signal }); clearTimeout(tm);
       const j = await r.json();
       const v = j && j.ok ? { m: j.m, s: j.s } : null;
