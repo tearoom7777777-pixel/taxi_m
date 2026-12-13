@@ -31,9 +31,11 @@ function buildUI() {
     setTimeout(refreshActive, 700);
   };
   $("#cats").innerHTML = CATS.map((c) => `<button class="cat ${c.special ? "special" : ""} ${S.active.includes(c.id) ? "on" : ""}" data-c="${c.id}" style="--c:${c.color}"><i>${c.icon}</i><span>${c.name}</span></button>`).join("");
+  $("#cats").insertAdjacentHTML("beforeend", `<button class="cat special" data-corp style="--c:#0ea5e9"><i>🏢</i><span>법인택시</span></button>`);
   $("#cats").insertAdjacentHTML("beforeend", `<button class="cat special" data-usage style="--c:#14b8a6"><i>📊</i><span>오늘 사용량</span></button>`);
   $("#cats").onclick = (e) => {
     if (e.target.closest("[data-usage]")) { showUsage(); return; }
+    if (e.target.closest("[data-corp]")) { showCorp(); return; }
     const b = e.target.closest("[data-c]"); if (!b) return;
     const c = catById(b.dataset.c);
     if (S.active.includes(c.id) && S.lastCat === c.id) { // 두 번째 누르면 끄기
@@ -225,7 +227,7 @@ function openDetail(c, p) {
   $("#sheet").classList.remove("min");
   if ($("#arr")) Subway.start(p);
   if (p.my) $("#delMy").onclick = () => { My.del(p.id); toast("삭제했어요"); closeSheet(); refreshActive(); };
-  $("#backList").onclick = () => (S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
+  $("#backList").onclick = () => (c.back ? c.back() : S.urgentList && c.urgent ? renderUrgent(S.urgentList) : renderList(c, S.results[c.id] || [p]));
   if (isBd) bindCalc(p.raw);
   if (d != null) {
     const me = { lat: org.lat, lon: org.lon };
@@ -463,7 +465,7 @@ function saveAdd() {
 
 /* ---------- 시트 ---------- */
 function openSheet(title, html) { $("#shTitle").textContent = title; $("#shBody").innerHTML = html; $("#sheet").hidden = false; $("#shBody").scrollTop = 0; document.body.classList.add("sheet-open"); }
-function closeSheet() { $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); MapX.layer("urgent-wc").clear(); MapX.layer("urgent-pk").clear(); S.urgentList = null; }
+function closeSheet() { MapX.layer("corp").clear(); $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); MapX.layer("urgent-wc").clear(); MapX.layer("urgent-pk").clear(); S.urgentList = null; }
 
 /* ---------- 🏁 목적지 깃발: 내 위치 → 목적지 경로 비교 (ON/OFF) ---------- */
 const RT_COLOR = { rec: "#22c55e", time: "#3b82f6", dist: "#f59e0b", free: "#a855f7", local: "#ef4444" };
@@ -546,6 +548,53 @@ function drawRoutes(sel) {
   if (x) { MapX.line("rt" + sel, x.path, { color: RT_COLOR[x.k] || "#22c55e", w: 8, op: 0.95, z: 3 }); MapX.fit(x.path.concat([[S.me.lat, S.me.lon], [S.dest.lat, S.dest.lon]])); }
   else if (S.dest && S.me) MapX.fit([[S.me.lat, S.me.lon], [S.dest.lat, S.dest.lon]]);
   $$(".route").forEach((b) => b.classList.toggle("on", +b.dataset.r === sel));
+}
+
+/* ---------- 🏢 법인택시 회사 (서울 · 성남 · 용인, 가나다순) ---------- */
+const CORP_CAT = { id: "corp", icon: "🏢", name: "법인택시", color: "#0ea5e9", back: () => showCorp(S.corp.r, S.corp.q, false) };
+function corpList(r) {
+  const key = (n) => n.replace(/^\(주\)|^주식회사\s*/, "").trim();
+  return CORP_TAXI[r].map((x, i) => ({ id: "corp-" + r + i, gu: r === "seoul" ? x[0] : (x[2].split(" ")[1] || x[0]), name: x[1], addr: x[2] ? (r === "seoul" ? "서울 " : "경기 ") + x[2] : "", tel: x[3], cars: x[4], lat: x[5], lon: x[6],
+      sub: `${r === "seoul" ? "서울 " + x[0] : x[2].split(" ").slice(0, 2).join(" ")}${x[4] ? ` · 🚕 ${r === "seoul" ? "보유" : "면허"} ${x[4]}대` : ""}` }))
+    .sort((a, b) => key(a.name).localeCompare(key(b.name), "ko"));
+}
+function showCorp(r = (S.corp && S.corp.r) || "seoul", q = (S.corp && S.corp.q) || "", fit = true) {
+  S.corp = { r, q };
+  const all = corpList(r);
+  const ql = q.trim();
+  const isGu = r === "seoul" && all.some((x) => x.gu === ql);
+  const list = !ql ? all : isGu ? all.filter((x) => x.gu === ql) : all.filter((x) => (x.name + x.gu + x.addr + x.tel).includes(ql));
+  const ref = S.me;
+  list.forEach((x) => (x.d = ref && x.lat ? distanceM(ref.lat, ref.lon, x.lat, x.lon) : null));
+  const info = CORP_INFO[r];
+  const total = all.reduce((s, x) => s + (x.cars || 0), 0);
+  // 지도 표시
+  const L = MapX.layer("corp"); L.clear();
+  list.filter((x) => x.lat).forEach((x) => L.add({ lat: x.lat, lon: x.lon, icon: "🏢", color: "#0ea5e9", z: 4, onClick: () => openDetail(CORP_CAT, x) }));
+  if (fit) { const pts = list.filter((x) => x.lat).map((x) => [x.lat, x.lon]); if (pts.length) MapX.fit(pts); setFollow(false); }
+  const tabs = Object.keys(CORP_TAXI).map((k) => `<button class="ctab${k === r ? " on" : ""}" data-cr="${k}">${CORP_INFO[k].name} <small>${CORP_TAXI[k].length}</small></button>`).join("");
+  // 서울은 구별로 고르기 (회사가 있는 구만, 가나다순)
+  const gus = r === "seoul" ? [...new Set(all.map((x) => x.gu))].sort((a, b) => a.localeCompare(b, "ko")) : [];
+  const guRow = gus.length ? `<div class="gurow"><button class="guc${!ql ? " on" : ""}" data-gu="">전체 ${all.length}</button>` + gus.map((g) => `<button class="guc${ql === g ? " on" : ""}" data-gu="${g}">${g} ${all.filter((x) => x.gu === g).length}</button>`).join("") + `</div>` : "";
+  let h = `<div class="ctabs">${tabs}</div>${guRow}
+    <input id="corpQ" class="cq" type="search" placeholder="회사명·구 이름으로 찾기 (예: 운수, 강서구)" value="${esc(q)}" autocomplete="off">
+    <p class="small muted" style="margin:6px 0 8px">🏢 ${info.name} 법인택시 <b>${all.length}곳</b> · 차량 합계 <b>${total.toLocaleString("ko-KR")}대</b><br>출처: ${esc(info.src)} · ${info.date} 기준 · 가나다순</p>`;
+  h += list.length ? list.map((x, i) => `<button class="item" data-k="${i}" style="--c:#0ea5e9"><span class="ic">🏢</span>
+      <span style="min-width:0"><b>${esc(x.name)}</b><small>${esc(x.gu)}${x.cars ? ` · <span class="cc">🚕 ${x.cars}대</span>` : ""} · ☎ ${esc(x.tel || "번호 없음")}</small><small class="muted">${esc(x.addr || "주소 정보 없음")}</small></span>
+      <span class="dist">${x.d != null ? fmtDist(x.d) : "-"}<small>${x.d != null ? "직선거리" : ""}</small>${x.lat ? `<small class="rd" data-road="${x.lat},${x.lon}"></small>` : ""}</span></button>`).join("")
+    : `<div class="empty">"${esc(ql)}"에 맞는 회사가 없어요.</div>`;
+  openSheet(`🏢 법인택시 · ${info.name} ${list.length}곳`, h);
+  $("#sheet").classList.remove("min");
+  fillRoads($("#shBody"), S.me);                    // 화면에 보이는 회사만 🚗 도로 시간 계산
+  const gon = $(".guc.on"); if (gon) gon.scrollIntoView({ block: "nearest", inline: "center" });
+  const inp = $("#corpQ");
+  if (document.activeElement !== inp && ql) { inp.focus(); inp.setSelectionRange(ql.length, ql.length); }
+  inp.oninput = () => { clearTimeout(S.corpT); S.corpT = setTimeout(() => { showCorp(r, inp.value, false); const n = $("#corpQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 350); };
+  $("#shBody").onclick = (e) => {
+    const t = e.target.closest("[data-cr]"); if (t) { showCorp(t.dataset.cr, "", true); return; }
+    const gb = e.target.closest("[data-gu]"); if (gb) { showCorp(r, gb.dataset.gu, true); return; }
+    const b = e.target.closest("[data-k]"); if (b) { const x = list[+b.dataset.k]; if (x.lat) openDetail(CORP_CAT, x); else toast("이 회사는 위치 정보가 없어요."); }
+  };
 }
 
 /* ---------- 📊 오늘 사용량 (무료 한도 대비) ---------- */
