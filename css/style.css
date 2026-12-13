@@ -214,3 +214,11 @@ body.adding .bottom, body.adding .fabs, body.adding .sheet { display: none; }
 .arrr b { color: var(--taxi); white-space: nowrap; }
 .arrr em { font-style: normal; background: #ef4444; color: #fff; border-radius: 6px; padding: 0 5px; font-size: .7rem; margin-left: 3px; }
 .arrm { margin: -2px 0 2px; }
+
+.rg.go { background: #0ea5e9; color: #fff; border-color: #0ea5e9; }
+.modal.attop { align-items: flex-start; }
+.modal.attop .mbox { border-radius: 0 0 24px 24px; padding-top: calc(8px + env(safe-area-inset-top)); max-height: 80vh; }
+.goform { display: flex; gap: 8px; margin-bottom: 10px; }
+.goform input { flex: 1; min-width: 0; font-size: 1rem; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.25); color: inherit; }
+.golist .item { width: 100%; }
+@media (min-width: 700px) { .modal.attop .mbox { border-radius: 24px; margin-top: 20px; } }

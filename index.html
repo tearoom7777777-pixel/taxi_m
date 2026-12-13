@@ -65,6 +65,16 @@
   <div class="sh-body" id="shBody"></div>
 </section>
 
+<!-- 🔎 기타 지역으로 이동 -->
+<section class="modal attop" id="goModal" hidden>
+  <div class="mbox">
+    <div class="sh-head"><h2>🔎 기타 지역으로 이동</h2><button class="x" data-close>✕</button></div>
+    <p class="small muted" style="margin:0 0 8px">주소(지번·도로명) 또는 건물·장소 이름을 입력하세요.<br>예: 서울시청 · 분당구 정자동 11 · 판교역로 235 · 수원역</p>
+    <form id="goForm" class="goform"><input id="goInp" type="search" placeholder="주소 또는 건물 이름" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">검색</button></form>
+    <div id="goList" class="golist"></div>
+  </div>
+</section>
+
 <!-- 설정 -->
 <section class="modal" id="settings" hidden>
   <div class="mbox">

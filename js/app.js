@@ -21,9 +21,11 @@ const S = {
 })();
 
 function buildUI() {
-  $("#regions").innerHTML = `<button class="rg me" data-me>📍 내 위치</button>` + REGIONS.map((r, i) => `<button class="rg" data-r="${i}">${r[0]}</button>`).join("");
+  $("#regions").innerHTML = `<button class="rg me" data-me>📍 내 위치</button>` + REGIONS.map((r, i) => `<button class="rg" data-r="${i}">${r[0]}</button>`).join("")
+    + `<button class="rg go" data-go>🔎 기타 지역</button>`;
   $("#regions").onclick = (e) => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.go != null) { openGo(); return; }
     if (b.dataset.me != null) { setFollow(true); if (S.me) MapX.setView(S.me.lat, S.me.lon, 16); else locateOnce(); return; }
     const r = REGIONS[+b.dataset.r]; setFollow(false); MapX.setView(r[1], r[2], 14);
     setTimeout(refreshActive, 700);
@@ -459,6 +461,70 @@ function saveAdd() {
 /* ---------- 시트 ---------- */
 function openSheet(title, html) { $("#shTitle").textContent = title; $("#shBody").innerHTML = html; $("#sheet").hidden = false; $("#shBody").scrollTop = 0; document.body.classList.add("sheet-open"); }
 function closeSheet() { $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); MapX.layer("urgent-wc").clear(); MapX.layer("urgent-pk").clear(); S.urgentList = null; }
+
+/* ---------- 🔎 기타 지역으로 이동 (주소·건물 이름 검색) ---------- */
+function openGo() {
+  const m = $("#goModal");
+  m.hidden = false;
+  m.onclick = (e) => { if (e.target === m || e.target.closest("[data-close]")) m.hidden = true; };
+  $("#goInp").value = "";
+  showRecent();
+  setTimeout(() => $("#goInp").focus(), 150);
+  $("#goForm").onsubmit = (e) => { e.preventDefault(); goSearch($("#goInp").value.trim()); };
+}
+function showRecent() {
+  const r = store.get("tm_go_recent", []);
+  $("#goList").innerHTML = r.length ? `<div class="sec">🕘 최근 이동한 곳</div>` + r.map((x, i) => goItem(x, "r" + i)).join("")
+    + `<button class="btn ghost small" id="goClr" style="margin-top:6px">최근 기록 지우기</button>` : "";
+  bindGo(r);
+}
+function goItem(x, k) {
+  return `<button class="item goi" data-g="${k}"><span class="ic" style="--c:#0ea5e9">${x.t === "addr" ? "📍" : "🏢"}</span>
+    <span style="min-width:0"><b>${esc(x.name)}</b><small>${esc(x.addr || "")}${x.cat ? " · " + esc(x.cat) : ""}</small></span></button>`;
+}
+function bindGo(list) {
+  $("#goList").onclick = (e) => {
+    if (e.target.closest("#goClr")) { store.set("tm_go_recent", []); showRecent(); return; }
+    const b = e.target.closest("[data-g]"); if (!b) return;
+    goTo(list[+b.dataset.g.slice(1)]);
+  };
+}
+async function goSearch(q) {
+  if (!q) { toast("주소나 건물 이름을 입력해 주세요"); return; }
+  $("#goList").innerHTML = `<div class="empty">🔎 "${esc(q)}" 찾는 중…</div>`;
+  let out = [];
+  if (await Kakao.load() && typeof kakao !== "undefined" && kakao.maps.services) {
+    const sv = kakao.maps.services;
+    const addr = await new Promise((ok) => new sv.Geocoder().addressSearch(q, (r, st) => ok(st === sv.Status.OK ? r : []), { size: 10 }));
+    addr.forEach((a) => out.push({ t: "addr", name: (a.road_address && a.road_address.address_name) || a.address_name,
+      addr: a.road_address && a.address && a.address.address_name !== a.road_address.address_name ? "지번 " + a.address.address_name : "", lat: +a.y, lon: +a.x }));
+    const opt = S.me ? { location: new kakao.maps.LatLng(S.me.lat, S.me.lon) } : {};
+    const pl = await new Promise((ok) => new sv.Places().keywordSearch(q, (r, st) => ok(st === sv.Status.OK ? r : []), { size: 15, ...opt }));
+    pl.forEach((p) => out.push({ t: "place", name: p.place_name, addr: p.road_address_name || p.address_name,
+      cat: (p.category_name || "").split(">").slice(-1)[0].trim(), lat: +p.y, lon: +p.x }));
+  } else {
+    try {   // 카카오를 못 쓸 때: OpenStreetMap 주소 검색
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=kr&limit=10&accept-language=ko&q=${encodeURIComponent(q)}`);
+      (await r.json()).forEach((p) => out.push({ t: "place", name: p.display_name.split(",")[0], addr: p.display_name, lat: +p.lat, lon: +p.lon }));
+    } catch {}
+  }
+  if (!out.length) { $("#goList").innerHTML = `<div class="empty">"${esc(q)}"을(를) 찾지 못했어요.<br><small>띄어쓰기나 동·번지를 바꿔서 다시 입력해 보세요. (예: 정자동 11 → 분당구 정자동 11)</small></div>`; return; }
+  $("#goList").innerHTML = `<div class="sec">검색 결과 ${out.length}곳 · 누르면 지도가 그곳으로 이동해요</div>` + out.map((x, i) => goItem(x, "s" + i)).join("");
+  bindGo(out);
+}
+function goTo(x) {
+  if (!x) return;
+  $("#goModal").hidden = true;
+  setFollow(false);
+  MapX.setView(x.lat, x.lon, 17);
+  const L = MapX.layer("go"); L.clear();
+  L.add({ lat: x.lat, lon: x.lon, icon: "🎯", color: "#0ea5e9", big: true, z: 8, onClick: () => toast(`🎯 ${x.name}`) });
+  const r = store.get("tm_go_recent", []).filter((y) => y.name !== x.name);
+  r.unshift({ t: x.t, name: x.name, addr: x.addr, cat: x.cat, lat: x.lat, lon: x.lon });
+  store.set("tm_go_recent", r.slice(0, 8));
+  toast(`🎯 ${x.name}(으)로 이동했어요. 여기에 📌 핀을 꽂으려면 오른쪽 📌를 누르세요.`);
+  setTimeout(refreshActive, 700);
+}
 
 /* ---------- 설정 ---------- */
 let deferredInstall = null;
