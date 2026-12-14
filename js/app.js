@@ -625,8 +625,8 @@ function showUsage() {
     }).join("") + `</div>`;
   const act = S.active.map(catById).filter(Boolean);
   h += `<div class="note">🔁 <b>켜 둔 장소 버튼 ${act.length}개</b> ${act.map((x) => x.icon).join(" ")}<br>
-      앱을 켤 때마다 이 버튼들의 마커를 그리려고 <b>자동으로 한 번씩</b> 검색해요 (버튼 1개당 약 5~30건).
-      안 쓰는 버튼은 아래 버튼 줄에서 <b>두 번 눌러 끄면</b> 아껴져요.
+      ${act.length ? `켜진 버튼은 아래 버튼 줄에서 <b style="color:#22c55e">초록 테두리 + ON</b>으로 보여요. ` : "지금은 켜 둔 버튼이 없어서 앱을 켤 때 자동 검색이 <b>0건</b>이에요. "}앱을 켤 때마다 켜 둔 버튼의 마커를 그리려고 <b>자동으로 한 번씩</b> 검색해요 (버튼 1개당 약 5~30건).
+      안 쓰는 버튼은 <b>두 번 눌러 끄면</b> 아껴져요.
       ${act.length ? `<div class="row" style="margin-top:6px"><button class="btn ghost" id="ugOff">🧹 켜 둔 장소 버튼 모두 끄기</button></div>` : ""}</div>`;
   const mb = (c.bytes || 0) / 1048576;
   h += `<div class="ug"><div class="ugh"><b>📶 받은 데이터 (잴 수 있는 만큼)</b><span><b>${mb < 0.1 ? "0.1MB 미만" : mb.toFixed(1) + "MB"}</b></span></div>
