@@ -49,7 +49,17 @@ const Kakao = (() => {
     });
   }
   // 지도 화면 안(rect) 또는 내 위치 주변(radius)에서 찾기
+  const memo = new Map();                       // 같은 곳·같은 단어 검색은 3분 동안 다시 묻지 않음
   async function search(qs, area) {
+    const mk = JSON.stringify([qs, area.rect ? [area.rect.w, area.rect.s, area.rect.e, area.rect.n].map((v) => (+v).toFixed(3)) : [(+area.lat).toFixed(3), (+area.lon).toFixed(3), area.radius], area.pages]);
+    const hit = memo.get(mk);
+    if (hit && Date.now() - hit.t < 180000) return hit.v;
+    const v = await search0(qs, area);
+    if (memo.size > 120) memo.clear();
+    memo.set(mk, { t: Date.now(), v });
+    return v;
+  }
+  async function search0(qs, area) {
     const opt = area.rect
       ? { rect: `${area.rect.w},${area.rect.s},${area.rect.e},${area.rect.n}` }
       : { location: new kakao.maps.LatLng(area.lat, area.lon), radius: area.radius || 2000, sort: kakao.maps.services.SortBy.DISTANCE };

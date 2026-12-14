@@ -17,7 +17,8 @@ const S = {
   buildUI();
   if (eng !== "kakao" && Kakao.key()) toast("카카오 지도를 불러오지 못했어요. 키·도메인 등록을 확인해 주세요.", 4000);
   startGPS();
-  S.active.forEach((id) => showCat(catById(id), false));
+  // 켜 둔 장소 버튼은 앱을 켤 때 '한 번만' 다시 찾아요 (GPS가 잡히면 그 위치로, 5초 안에 안 잡히면 지도 기준으로)
+  setTimeout(() => { if (!S.bootDone) { S.bootDone = true; refreshActive(); } }, 5000);
 })();
 
 function buildUI() {
@@ -114,7 +115,7 @@ function onPos(p) {
   if (S.follow) MapX.setView(S.me.lat, S.me.lon, first ? 16 : undefined);
   const g = $("#gpsInfo"); g.classList.add("live");
   g.textContent = `${hhmmss(S.me.at)} 갱신 · ±${Math.round(S.me.acc)}m · ${S.gpsMode === "live" ? "실시간" : S.gpsMode === "60" ? "1분마다" : "30초마다"}`;
-  if (first) setTimeout(refreshActive, 600);
+  if (first && !S.bootDone) { S.bootDone = true; setTimeout(refreshActive, 600); }
 }
 function onErr(e) {
   $("#refreshBtn").classList.remove("spin");
@@ -214,8 +215,9 @@ function openDetail(c, p) {
     const su = p.url || `https://map.kakao.com/link/search/${encodeURIComponent(p.name)}`;
     body += `<div class="note subnote">🚇 <b>실시간 열차 도착</b> <small class="muted" id="arrAt"></small>
       <div id="arr" class="arr">불러오는 중…</div>
+      <div id="arrPause" class="arrp" hidden></div>
       <div class="row"><button class="btn ghost" id="arrRe">⟳ 새로고침</button><a class="btn ghost" href="${esc(su)}" target="_blank" rel="noopener">🚇 카카오맵 역 화면</a></div>
-      <small class="muted">서울 열린데이터광장 실시간 자료 · 30초마다 자동 갱신 · 실제와 1~2분 차이가 날 수 있어요.</small></div>`;
+      <small class="muted">서울 열린데이터광장 실시간 자료 · 30초마다 자동 갱신 (5분 뒤 저절로 멈춤) · 실제와 1~2분 차이가 날 수 있어요.</small></div>`;
   }
   const isBd = p.raw && p.raw.cap != null;
   if (isBd) body += parkHTML(p.raw);
@@ -621,6 +623,11 @@ function showUsage() {
         <div class="bar"><i style="width:${Math.min(100, Math.max(p, n ? 1.5 : 0))}%;background:${col}"></i></div>
         <small class="muted">${where}${reset ? " · " + reset : ""}</small></div>`;
     }).join("") + `</div>`;
+  const act = S.active.map(catById).filter(Boolean);
+  h += `<div class="note">🔁 <b>켜 둔 장소 버튼 ${act.length}개</b> ${act.map((x) => x.icon).join(" ")}<br>
+      앱을 켤 때마다 이 버튼들의 마커를 그리려고 <b>자동으로 한 번씩</b> 검색해요 (버튼 1개당 약 5~30건).
+      안 쓰는 버튼은 아래 버튼 줄에서 <b>두 번 눌러 끄면</b> 아껴져요.
+      ${act.length ? `<div class="row" style="margin-top:6px"><button class="btn ghost" id="ugOff">🧹 켜 둔 장소 버튼 모두 끄기</button></div>` : ""}</div>`;
   const mb = (c.bytes || 0) / 1048576;
   h += `<div class="ug"><div class="ugh"><b>📶 받은 데이터 (잴 수 있는 만큼)</b><span><b>${mb < 0.1 ? "0.1MB 미만" : mb.toFixed(1) + "MB"}</b></span></div>
       <small class="muted">카카오 지도 그림처럼 휴대폰이 크기를 알려주지 않는 것은 빠져서 실제보다 적어요. 정확한 양은 휴대폰 설정 → 연결 → 데이터 사용 → Chrome</small></div>
@@ -634,7 +641,13 @@ function showUsage() {
     <div class="row"><button class="btn ghost" id="ugRe">⟳ 새로고침</button></div>`;
   openSheet("📊 오늘 사용량 · 무료 한도 대비", h);
   $("#sheet").classList.remove("min");
-  $("#shBody").onclick = (e) => { if (e.target.closest("#ugRe")) showUsage(); };
+  $("#shBody").onclick = (e) => {
+    if (e.target.closest("#ugRe")) showUsage();
+    if (e.target.closest("#ugOff")) {
+      S.active.forEach((id) => { MapX.layer(id).clear(); $(`[data-c=${id}]`)?.classList.remove("on"); });
+      S.active = []; store.set("tm_active", S.active); toast("켜 둔 장소 버튼을 모두 껐어요. 필요할 때 다시 누르세요."); showUsage();
+    }
+  };
 }
 
 /* ---------- 🔎 기타 지역으로 이동 (주소·건물 이름 검색) ---------- */
@@ -790,12 +803,26 @@ const Subway = (() => {
       return await r.json();
     } catch { return null; }
   }
+  // 30초마다 자동 새로고침 → 5분이 지나면 저절로 멈춤 (▶ 다시 시작으로 5분 더)
+  const AUTO_MS = window.__subAuto || 300000, TICK_MS = window.__subTick || 30000;
   function start(p) {
     clearInterval(timer);
+    const t0 = Date.now();
     const go = async () => { if (!$("#arr")) { clearInterval(timer); return; } render(p, await load(p)); };
     go();
-    timer = setInterval(go, 30000);
+    timer = setInterval(() => {
+      if (!$("#arr")) { clearInterval(timer); return; }
+      if (Date.now() - t0 >= AUTO_MS - 1000) { clearInterval(timer); pause(p); return; }
+      go();
+    }, TICK_MS);
     const re = $("#arrRe"); if (re) re.onclick = go;
+    const ps = $("#arrPause"); if (ps) { ps.hidden = true; ps.innerHTML = ""; }
+  }
+  function pause(p) {
+    const ps = $("#arrPause"); if (!ps) return;
+    ps.innerHTML = `<span>⏸ 자동 새로고침을 멈췄어요 <small class="muted">(5분 지남)</small></span><button class="btn small" id="arrGo">▶ 다시 시작</button>`;
+    ps.hidden = false;
+    $("#arrGo").onclick = () => start(p);
   }
   return { start, parse, when };
 })();
