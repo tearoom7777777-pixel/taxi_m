@@ -366,6 +366,7 @@ body.walking .top, body.walking .bottom, body.walking .fabs { display: none; }
 .wk-tools .on { background: #0f766e; color: #fff; }
 .wk-row { display: flex; gap: 8px; }
 .wk-row .btn { flex: 1; padding: 12px 6px; }
+.wk-row.go .btn { padding: 13px 4px; font-size: .95rem; white-space: nowrap; }
 .me { position: relative; }
 .me.hd::before { content: ""; position: absolute; left: 50%; top: 50%; border: 9px solid transparent; border-top: 0; border-bottom: 15px solid #2563eb; filter: drop-shadow(0 0 2px #fff); transform: translate(-50%, -50%) rotate(var(--h)) translateY(-21px); }
 @media (min-width: 760px) { .wk-top, .wk-bot { left: 50%; right: auto; width: 520px; transform: translateX(-50%); } }

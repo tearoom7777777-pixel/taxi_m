@@ -254,6 +254,7 @@ const Walk = (() => {
   }
   function goBack() {
     const c = car(); if (!c) { toast("🚕 기억해 둔 주차 위치가 없어요."); return; }
+    if (S.me && S.me.acc <= 50 && far(S.me, c) <= 18) { toast("🚕 내 차가 바로 옆에 있어요."); return; }   // 출발하자마자 잘못 눌러도 안내가 끊기지 않게
     start({ name: "내 차 세운 곳", lat: c.lat, lon: c.lon, sub: "" }, true);
   }
   function other() { const me = S.me; end(); if (me) find(me, false); else open(); }
@@ -299,7 +300,7 @@ const Walk = (() => {
       const m = S.me, k = `https://map.kakao.com/link/by/walk/${encodeURIComponent("내 위치")},${m.lat.toFixed(6)},${m.lon.toFixed(6)}/${encodeURIComponent(st.dest.name)},${st.dest.lat},${st.dest.lon}`;
       b.innerHTML = `<div class="wk-name"><b>${st.back ? "🚕" : "🚻"} ${esc(st.dest.name)}</b><span id="wkLeft"></span></div>` + (mode === "go"
         ? `<div class="wk-tools"><button data-wk="voice" class="${voice ? "on" : ""}">${voiceBtn()}</button><button data-wk="me"><i>◎</i>내 위치</button><button data-wk="all"><i>🗺️</i>전체 길</button><a href="${k}" target="_blank" rel="noopener"><i>🟡</i>카카오맵</a></div>
-          <div class="wk-row">${st.back ? "" : `<button class="btn ghost" data-wk="other">🚻 다른 화장실</button>`}<button class="btn ghost" data-wk="end">✕ 안내 끝내기</button></div><small class="muted" id="wkSrc"></small>`
+          <div class="wk-row go">${st.back ? "" : `${car() ? `<button class="btn" data-wk="back">🚕 내 차로</button>` : ""}<button class="btn ghost" data-wk="other">다른 화장실</button>`}<button class="btn ghost" data-wk="end">✕ ${st.back ? "안내 끝내기" : "끝내기"}</button></div><small class="muted" id="wkSrc"></small>`
         : mode === "wc" ? `<p class="small muted">잠겨 있거나 안 보이면 다른 화장실을 찾아 드려요.</p>${car() ? `<button class="btn wide" data-wk="back">🚕 내 차로 돌아가기</button>` : ""}<div class="wk-row"><button class="btn ghost" data-wk="other">🚻 다른 화장실</button><button class="btn ghost" data-wk="end">✕ 끝내기</button></div>`
           : `<button class="btn wide" data-wk="end">✅ 확인</button>`);
     }
