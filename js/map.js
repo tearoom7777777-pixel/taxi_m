@@ -74,10 +74,10 @@ const MapX = (() => {
     if (!pts || pts.length < 2) return;
     let o;
     if (engine === "kakao") {
-      o = new kakao.maps.Polyline({ path: pts.map((p) => new kakao.maps.LatLng(p[0], p[1])), strokeWeight: opt.w || 6, strokeColor: opt.color || "#22c55e", strokeOpacity: opt.op ?? 0.9, strokeStyle: "solid", zIndex: opt.z || 2 });
+      o = new kakao.maps.Polyline({ path: pts.map((p) => new kakao.maps.LatLng(p[0], p[1])), strokeWeight: opt.w || 6, strokeColor: opt.color || "#22c55e", strokeOpacity: opt.op ?? 0.9, strokeStyle: opt.dash ? "shortdash" : "solid", zIndex: opt.z || 2 });
       o.setMap(map);
     } else {
-      o = L.polyline(pts, { color: opt.color || "#22c55e", weight: opt.w || 6, opacity: opt.op ?? 0.9, interactive: false }).addTo(map);
+      o = L.polyline(pts, { color: opt.color || "#22c55e", weight: opt.w || 6, opacity: opt.op ?? 0.9, dashArray: opt.dash ? "2 12" : null, interactive: false }).addTo(map);
     }
     lines[name] = o;
   }
@@ -100,6 +100,13 @@ const MapX = (() => {
     }
   }
 
+  // 🚶 도보 안내: 내 위치 점에 휴대폰이 향한 방향 표시 (null이면 지움)
+  function setHeading(deg) {
+    const el = document.querySelector("#map .me"); if (!el) return;
+    el.classList.toggle("hd", deg != null);
+    if (deg != null) el.style.setProperty("--h", Math.round(deg) + "deg");
+  }
+
   function setTraffic(on) {
     if (engine !== "kakao") return false;
     traffic = on;
@@ -108,5 +115,5 @@ const MapX = (() => {
   }
   const getZoom = () => (engine === "kakao" ? 19 - map.getLevel() : map.getZoom());
 
-  return { init, setView, getCenter, getBounds, fit, layer, line, clearLine, clearLines, setMe, setTraffic, getZoom, onMove: (cb) => (moveCb = cb), get engine() { return engine; } };
+  return { init, setView, getCenter, getBounds, fit, layer, line, clearLine, clearLines, setMe, setHeading, setTraffic, getZoom, onMove: (cb) => (moveCb = cb), get engine() { return engine; } };
 })();

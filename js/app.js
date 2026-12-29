@@ -467,7 +467,7 @@ function saveAdd() {
 
 /* ---------- 시트 ---------- */
 function openSheet(title, html) { $("#shTitle").textContent = title; $("#shBody").innerHTML = html; $("#sheet").hidden = false; $("#shBody").scrollTop = 0; document.body.classList.add("sheet-open"); }
-function closeSheet() { MapX.layer("corp").clear(); $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); MapX.layer("urgent-wc").clear(); MapX.layer("urgent-pk").clear(); S.urgentList = null; }
+function closeSheet() { MapX.layer("corp").clear(); MapX.layer("walk").clear(); $("#sheet").hidden = true; document.body.classList.remove("sheet-open"); MapX.layer("urgent-wc").clear(); MapX.layer("urgent-pk").clear(); S.urgentList = null; }
 
 /* ---------- 🏁 목적지 깃발: 내 위치 → 목적지 경로 비교 (ON/OFF) ---------- */
 const RT_COLOR = { rec: "#22c55e", time: "#3b82f6", dist: "#f59e0b", free: "#a855f7", local: "#ef4444" };
@@ -608,6 +608,7 @@ function showUsage() {
     ["cat", "카카오 카테고리 장소 검색", 100000, "주차장 · 주유소 · 전철역 등"],
     ["addr", "카카오 주소·좌표 변환", 100000, "기타 지역 · 🏁 목적지 주소"],
     ["road", "카카오 자동차 길찾기", 10000, "🚗 도로 시간 · 🏁 경로(1번에 5건)"],
+    ["walk", "카카오 도보 길찾기", 1000, "🚶 걸어서 화장실 (안내 1번에 1건, 길을 벗어나면 추가)"],
     ["cf", "Cloudflare 중간 서버", 100000, "도로 시간 · 열차 · 경로 요청", "매일 오전 9시 초기화"],
     ["sub", "서울 실시간 지하철", 1000, "🚇 열차 도착 (최대치)"],
     ["ai", "Cloudflare AI 번역 (대략)", 1400, "🎤 말로 통역 · 1문장 1건", "매일 오전 9시 초기화"]
